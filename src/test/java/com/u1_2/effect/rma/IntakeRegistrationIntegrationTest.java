@@ -145,6 +145,42 @@ class IntakeRegistrationIntegrationTest {
     }
 
     @Test
+    void 서로_다른_접수를_동시에_보내도_번호가_겹치지_않는다() throws Exception {
+        var request = registration(null, LocalDate.of(2025, 12, 30), raw("report.txt"), List.of());
+        int count = 8;
+        var ready = new CountDownLatch(count);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var results = java.util.stream.IntStream.range(0, count).mapToObj(index -> executor.submit(() -> {
+                ready.countDown();
+                ready.await(5, TimeUnit.SECONDS);
+                return service.register(request, CS, "intake-parallel-" + index);
+            })).toList();
+            var ids = new java.util.HashSet<String>();
+            for (var result : results) {
+                assertThat(result.get().created()).isTrue();
+                ids.add(result.get().rmaId());
+            }
+            assertThat(ids).hasSize(count);
+        }
+        assertThat(jdbcClient.sql("SELECT COUNT(DISTINCT rma_id) FROM pcb.rma_claim WHERE idempotency_key LIKE 'intake-parallel-%'")
+                .query(Long.class).single()).isEqualTo(count);
+    }
+
+    @Test
+    void 시퀀스가_기존_번호보다_뒤처져도_다음_번호를_발급한다() {
+        // PCB 원본을 다시 적재해 시퀀스보다 큰 번호가 이미 있는 상황
+        jdbcClient.sql("SELECT setval('app.rma_number_seq', 1)").query(Long.class).single();
+        var request = registration(null, LocalDate.of(2025, 12, 30), raw("report.txt"), List.of());
+
+        String rmaId = service.register(request, CS, "intake-sequence-behind").rmaId();
+
+        long maxBefore = jdbcClient.sql("""
+                SELECT MAX(SUBSTRING(rma_id FROM 5)::BIGINT) FROM pcb.rma_claim WHERE rma_id <> :id
+                """).param("id", rmaId).query(Long.class).single();
+        assertThat(Long.parseLong(rmaId.substring(4))).isGreaterThan(maxBefore);
+    }
+
+    @Test
     void 초기_검증_실패는_접수를_저장하지_않는다() {
         LocalDate date = LocalDate.of(2025, 12, 30);
         var empty = new MockMultipartFile("raw_file", "report.txt", "text/plain", new byte[0]);

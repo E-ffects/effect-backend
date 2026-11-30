@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * v5 원본에 접수·품목을 쓰고 같은 트랜잭션에서 Spring 전용 상태를 남김.
+ * v5 원본에 접수·품목을 쓰고 같은 트랜잭션에서 Spring 전용 상태를 남김. 번호는 시퀀스로 발급함.
  */
 @Repository
 @RequiredArgsConstructor
@@ -15,31 +15,45 @@ public class RmaIntakeRepository {
 
     private final JdbcClient jdbcClient;
 
-    public void lockRegistration() {
-        // 같은 DB에서 접수 번호를 동시에 계산하지 않도록 트랜잭션이 끝날 때까지 잠금
-        jdbcClient.sql("SELECT pg_advisory_xact_lock(14531)")
-                .query((row, index) -> true).single();
-    }
-
     public Optional<String> findRegisteredId(long userId, String key) {
         return jdbcClient.sql("""
-                SELECT c.rma_id
-                FROM pcb.rma_claim c
-                JOIN app.intake i ON i.rma_id = c.rma_id
-                WHERE i.created_by = :userId AND c.idempotency_key = :key
+                SELECT rma_id FROM app.intake WHERE created_by = :userId AND idempotency_key = :key
                 """).param("userId", userId).param("key", key).query(String.class).optional();
     }
 
     public long nextNumber() {
-        // 기존 v5 접수와 품목 번호 중 큰 값 다음부터 새 번호를 발급함
+        return jdbcClient.sql("SELECT nextval('app.rma_number_seq')").query(Long.class).single();
+    }
+
+    public long maxIssuedNumber() {
+        // 기존 v5 접수와 품목 번호 중 가장 큰 값. 시퀀스가 이보다 뒤처졌는지 확인할 때 씀
         return jdbcClient.sql("""
                 SELECT GREATEST(
                     COALESCE((SELECT MAX(SUBSTRING(rma_id FROM 5)::BIGINT)
                               FROM pcb.rma_claim WHERE rma_id ~ '^RMA-[0-9]+$'), 0),
                     COALESCE((SELECT MAX(SUBSTRING(rma_item_id FROM 6)::BIGINT)
-                              FROM pcb.rma_item WHERE rma_item_id ~ '^ITEM-[0-9]+$'), 0)
-                ) + 1
+                              FROM pcb.rma_item WHERE rma_item_id ~ '^ITEM-[0-9]+$'), 0))
                 """).query(Long.class).single();
+    }
+
+    public void advanceNumberSequence(long issued) {
+        // PCB 원본을 다시 적재하면 시퀀스가 기존 번호보다 뒤처질 수 있어 앞당김. 다른 요청이 더 앞당겼으면 그대로 둠
+        jdbcClient.sql("""
+                SELECT setval('app.rma_number_seq', GREATEST((SELECT last_value FROM app.rma_number_seq), :issued))
+                """).param("issued", issued).query(Long.class).single();
+    }
+
+    /**
+     * 같은 사용자·멱등 키의 접수 기록을 먼저 선점함. 같은 키를 처리 중인 트랜잭션이 있으면 그 결과를 기다림.
+     * 이미 저장된 키면 false를 반환하고 아무것도 쓰지 않음.
+     */
+    public boolean claimIntake(IntakeRow row) {
+        return jdbcClient.sql("""
+                INSERT INTO app.intake (rma_id, intake_state, customer_request, created_by, idempotency_key,
+                    created_at, updated_at)
+                VALUES (:rmaId, 'PROCESSING', :customerRequest, :userId, :idempotencyKey, :createdAt, :createdAt)
+                ON CONFLICT (created_by, idempotency_key) DO NOTHING
+                """).paramSource(row).update() == 1;
     }
 
     public boolean customerExists(String customerId) {
@@ -62,7 +76,7 @@ public class RmaIntakeRepository {
                 """).param("lotId", lotId).param("partNo", partNo).query(Boolean.class).single();
     }
 
-    public void insert(IntakeRow row) {
+    public void insertClaim(IntakeRow row) {
         jdbcClient.sql("""
                 INSERT INTO pcb.rma_claim (rma_id, external_claim_id, customer_id, opened_at, occurred_at,
                     raw_text, reported_part_no, reported_lot_no, reported_date_code, detection_stage,
@@ -74,10 +88,6 @@ public class RmaIntakeRepository {
                 INSERT INTO pcb.rma_item (rma_item_id, rma_id, panel_id, lot_id, shipment_lot_id, input_qty,
                     claimed_defect_qty, returned_qty, verified_defect_qty, trace_status)
                 VALUES (:itemId, :rmaId, :panelId, :lotId, NULL, :inputQty, :claimedDefectQty, 0, NULL, :traceStatus)
-                """).paramSource(row).update();
-        jdbcClient.sql("""
-                INSERT INTO app.intake (rma_id, intake_state, customer_request, created_by, created_at, updated_at)
-                VALUES (:rmaId, 'PROCESSING', :customerRequest, :userId, :createdAt, :createdAt)
                 """).paramSource(row).update();
     }
 

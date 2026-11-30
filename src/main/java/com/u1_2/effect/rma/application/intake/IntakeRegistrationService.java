@@ -76,28 +76,37 @@ public class IntakeRegistrationService {
         }
         String rawText = rawTextExtractor.extract(request.rawFile(), rawExtension);
 
-        repository.lockRegistration();
-        // 원문을 읽는 동안 같은 키가 저장됐을 수 있어 잠금을 잡은 뒤 한 번 더 확인함
-        existingId = repository.findRegisteredId(user.id(), key);
-        if (existingId.isPresent()) {
-            return new RegistrationResult(existingId.get(), false);
-        }
-
-        String number = String.format(Locale.ROOT, "%05d", repository.nextNumber());
+        String number = String.format(Locale.ROOT, "%05d", nextNumber());
         String rmaId = "RMA-" + number;
         String occurredAt = KoreaTime.formatPcbTime(request.occurredAt().atStartOfDay(appClock.getZone()).toOffsetDateTime());
-        repository.insert(new IntakeRow(
+        var row = new IntakeRow(
                 rmaId, "ITEM-" + number, request.customerId(), KoreaTime.formatPcbTime(now),
                 occurredAt, rawText, request.reportedPartNo(), lotId, dateCode,
                 request.detectionStage().name(), key, blankToNull(request.panelId()),
                 request.inputQty(), request.claimedDefectQty(), traceStatus, blankToNull(request.customerRequest()),
-                user.id(), now));
+                user.id(), now);
+        // 같은 키의 동시 요청은 유니크 인덱스에서 앞선 요청이 끝날 때까지 기다린 뒤 그 번호를 돌려받음
+        if (!repository.claimIntake(row)) {
+            return new RegistrationResult(repository.findRegisteredId(user.id(), key).orElseThrow(), false);
+        }
+        repository.insertClaim(row);
 
         storeAttachment(request.rawFile(), "RAW", rmaId, user.id(), now);
         for (MultipartFile file : request.attachments()) {
             storeAttachment(file, "OTHER", rmaId, user.id(), now);
         }
         return new RegistrationResult(rmaId, true);
+    }
+
+    private long nextNumber() {
+        long number = repository.nextNumber();
+        long issued = repository.maxIssuedNumber();
+        if (number > issued) {
+            return number;
+        }
+        // PCB 원본을 다시 적재해 시퀀스가 뒤처진 경우에만 기존 최대 번호로 앞당긴 뒤 다시 발급함
+        repository.advanceNumberSequence(issued);
+        return repository.nextNumber();
     }
 
     private String validate(Registration request, LocalDate today) {
