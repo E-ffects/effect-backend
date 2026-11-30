@@ -83,7 +83,7 @@ public class IntakeRegistrationService {
             return new RegistrationResult(existingId.get(), false);
         }
 
-        String number = String.format(Locale.ROOT, "%05d", repository.nextNumber());
+        String number = String.format(Locale.ROOT, "%05d", nextNumber());
         String rmaId = "RMA-" + number;
         String occurredAt = KoreaTime.formatPcbTime(request.occurredAt().atStartOfDay(appClock.getZone()).toOffsetDateTime());
         repository.insert(new IntakeRow(
@@ -98,6 +98,17 @@ public class IntakeRegistrationService {
             storeAttachment(file, "OTHER", rmaId, user.id(), now);
         }
         return new RegistrationResult(rmaId, true);
+    }
+
+    private long nextNumber() {
+        long number = repository.nextNumber();
+        long issued = repository.maxIssuedNumber();
+        if (number > issued) {
+            return number;
+        }
+        // PCB 원본을 다시 적재해 시퀀스가 뒤처진 경우에만 기존 최대 번호로 앞당긴 뒤 다시 발급함
+        repository.advanceNumberSequence(issued);
+        return repository.nextNumber();
     }
 
     private String validate(Registration request, LocalDate today) {

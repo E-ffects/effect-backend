@@ -7,7 +7,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
 /**
- * v5 원본에 접수·품목을 쓰고 같은 트랜잭션에서 Spring 전용 상태를 남김.
+ * v5 원본에 접수·품목을 쓰고 같은 트랜잭션에서 Spring 전용 상태를 남김. 번호는 시퀀스로 발급함.
  */
 @Repository
 @RequiredArgsConstructor
@@ -16,7 +16,7 @@ public class RmaIntakeRepository {
     private final JdbcClient jdbcClient;
 
     public void lockRegistration() {
-        // 같은 DB에서 접수 번호를 동시에 계산하지 않도록 트랜잭션이 끝날 때까지 잠금
+        // 같은 멱등 키를 동시에 저장하지 않도록 트랜잭션이 끝날 때까지 잠금
         jdbcClient.sql("SELECT pg_advisory_xact_lock(14531)")
                 .query((row, index) -> true).single();
     }
@@ -31,15 +31,25 @@ public class RmaIntakeRepository {
     }
 
     public long nextNumber() {
-        // 기존 v5 접수와 품목 번호 중 큰 값 다음부터 새 번호를 발급함
+        return jdbcClient.sql("SELECT nextval('app.rma_number_seq')").query(Long.class).single();
+    }
+
+    public long maxIssuedNumber() {
+        // 기존 v5 접수와 품목 번호 중 가장 큰 값. 시퀀스가 이보다 뒤처졌는지 확인할 때 씀
         return jdbcClient.sql("""
                 SELECT GREATEST(
                     COALESCE((SELECT MAX(SUBSTRING(rma_id FROM 5)::BIGINT)
                               FROM pcb.rma_claim WHERE rma_id ~ '^RMA-[0-9]+$'), 0),
                     COALESCE((SELECT MAX(SUBSTRING(rma_item_id FROM 6)::BIGINT)
-                              FROM pcb.rma_item WHERE rma_item_id ~ '^ITEM-[0-9]+$'), 0)
-                ) + 1
+                              FROM pcb.rma_item WHERE rma_item_id ~ '^ITEM-[0-9]+$'), 0))
                 """).query(Long.class).single();
+    }
+
+    public void advanceNumberSequence(long issued) {
+        // PCB 원본을 다시 적재하면 시퀀스가 기존 번호보다 뒤처질 수 있어 앞당김. 다른 요청이 더 앞당겼으면 그대로 둠
+        jdbcClient.sql("""
+                SELECT setval('app.rma_number_seq', GREATEST((SELECT last_value FROM app.rma_number_seq), :issued))
+                """).param("issued", issued).query(Long.class).single();
     }
 
     public boolean customerExists(String customerId) {
