@@ -53,7 +53,11 @@ public class AlertSourceRepository {
     private void insertCaseEvents() {
         // 기존 원본을 다시 읽거나 배치가 재실행돼도 같은 RMA·대책 알림은 한 번만 추가함
         jdbcClient.sql("""
-                WITH critical AS (
+                WITH latest_ai AS (
+                    SELECT DISTINCT ON (rma_id) rma_id, result_json
+                    FROM app.ai_analysis
+                    ORDER BY rma_id, completed_at DESC NULLS LAST, created_at DESC, analysis_id DESC
+                ), critical AS (
                     SELECT DISTINCT ON (q.rma_id) q.rma_id, q.decided_at::timestamptz AS event_at
                     FROM pcb.qa_triage q
                     WHERE q.severity >= :critical
@@ -62,7 +66,9 @@ public class AlertSourceRepository {
                     SELECT DISTINCT ON (r.corrective_action_id, i.rma_id) r.corrective_action_id, i.rma_id,
                            r.reviewed_at::timestamptz AS event_at
                     FROM pcb.recurrence_review r JOIN pcb.rma_item i USING (rma_item_id)
+                    LEFT JOIN latest_ai ai ON ai.rma_id = i.rma_id
                     WHERE r.verdict = 'PENDING_CAUSE_REVIEW'
+                      AND COALESCE((ai.result_json #>> '{recurrence_check,same_lot_followup}')::boolean, FALSE) = FALSE
                     ORDER BY r.corrective_action_id, i.rma_id, r.reviewed_at::timestamptz, r.review_id
                 ), events AS (
                     SELECT 'critical:' || rma_id AS source_key, '고위험' AS type, rma_id,
@@ -131,16 +137,24 @@ public class AlertSourceRepository {
                                - count(*) FILTER (WHERE opened_at < :recentFrom) AS increase
                     FROM classified
                     GROUP BY reported_part_no, major_code
+                ), latest_ai AS (
+                    SELECT DISTINCT ON (rma_id) rma_id, result_json
+                    FROM app.ai_analysis
+                    ORDER BY rma_id, completed_at DESC NULLS LAST, created_at DESC, analysis_id DESC
                 ), recurrence_events AS (
                     SELECT a.investigation_id, i.rma_id, r.reviewed_at::timestamptz AS event_at
                     FROM pcb.recurrence_review r JOIN pcb.rma_item i USING (rma_item_id)
                     JOIN pcb.corrective_action a USING (corrective_action_id)
                     LEFT JOIN app.rma_recurrence_decision d ON d.rma_id = i.rma_id
+                    LEFT JOIN latest_ai ai ON ai.rma_id = i.rma_id
                     WHERE r.verdict = 'RECURRENCE' AND d.decision IS DISTINCT FROM 'NEW'
+                      AND COALESCE((ai.result_json #>> '{recurrence_check,same_lot_followup}')::boolean, FALSE) = FALSE
                     UNION ALL
                     SELECT i.investigation_id, d.rma_id, d.decided_at
                     FROM app.rma_recurrence_decision d JOIN pcb.investigation_claim i USING (rma_id)
+                    LEFT JOIN latest_ai ai ON ai.rma_id = d.rma_id
                     WHERE d.decision IN ('RECURRENCE', 'SPREAD_RECURRENCE')
+                      AND COALESCE((ai.result_json #>> '{recurrence_check,same_lot_followup}')::boolean, FALSE) = FALSE
                 ), distinct_recurrences AS (
                     SELECT investigation_id, rma_id, min(event_at) AS event_at
                     FROM recurrence_events GROUP BY investigation_id, rma_id

@@ -14,7 +14,8 @@ public record RmaListResponse(
             String rmaId, OffsetDateTime openedAt, String customerName, String reportedPartNo,
             String detectionStage, String majorName, String minorName, String classificationStatus,
             long claimedDefectQty, Integer severity, String analysisLevel, String csStatus,
-            String qaStatus, String intakeState, String analysisState, String approvalStatus, String recurrenceVerdict
+            String qaStatus, String intakeState, String analysisState, String approvalStatus, String recurrenceVerdict,
+            Boolean sameLotFollowup
     ) {
     }
 }

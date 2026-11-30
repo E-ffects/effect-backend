@@ -13,9 +13,13 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class RecurrenceRepository {
 
-    // 화면 이력은 전체를 반환하지만 집계는 대책·품목의 최신 판정만 사용함
+    // 화면 이력은 전체를 반환하지만 집계는 대책·품목의 최신 판정만 사용하며, 동일 Lot 후속 반품은 중복 집계에서 제외함
     private static final String LATEST_REVIEWS = """
-            WITH latest_reviews AS (
+            WITH latest_ai AS (
+                SELECT DISTINCT ON (rma_id) rma_id, result_json
+                FROM app.ai_analysis
+                ORDER BY rma_id, completed_at DESC NULLS LAST, created_at DESC, analysis_id DESC
+            ), latest_reviews AS (
                 SELECT DISTINCT ON (r.corrective_action_id, r.rma_item_id)
                        r.corrective_action_id, r.rma_item_id, r.verdict
                 FROM pcb.recurrence_review r
@@ -25,7 +29,9 @@ public class RecurrenceRepository {
             ), recurrences AS (
                 SELECT DISTINCT r.corrective_action_id, item.rma_id
                 FROM latest_reviews r JOIN pcb.rma_item item USING (rma_item_id)
+                LEFT JOIN latest_ai ai ON ai.rma_id = item.rma_id
                 WHERE r.verdict = 'RECURRENCE'
+                  AND COALESCE((ai.result_json #>> '{recurrence_check,same_lot_followup}')::boolean, FALSE) = FALSE
             )
             """;
 
