@@ -3,6 +3,7 @@ package com.u1_2.effect.alert.application;
 import com.u1_2.effect.alert.domain.AlertErrorCode;
 import com.u1_2.effect.alert.domain.AlertRepository;
 import com.u1_2.effect.alert.domain.AlertRepository.Change;
+import com.u1_2.effect.alert.domain.AlertType;
 import com.u1_2.effect.alert.presentation.dto.AlertsResponse;
 import com.u1_2.effect.alert.presentation.dto.GetAlertsRequest;
 import com.u1_2.effect.config.jwt.AuthUser;
@@ -23,9 +24,6 @@ import org.springframework.util.StringUtils;
 @Transactional(readOnly = true)
 public class AlertService {
 
-    private static final List<String> SCREEN_TYPES = List.of(
-            "고위험", "재발 의심", "확산형", "급증", "반복 재발", "원인 판정 결과", "분석 결과", "신규 반품 접수");
-
     private final AlertRepository repository;
 
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
@@ -39,7 +37,9 @@ public class AlertService {
 
         // 현재 탭 필터와 무관하게 알림 벨과 각 탭의 미확인 수를 같은 스냅샷에서 계산함
         var unreadByType = new LinkedHashMap<String, Long>();
-        SCREEN_TYPES.forEach(key -> unreadByType.put(key, 0L));
+        for (var alertType : AlertType.values()) {
+            unreadByType.put(alertType.label(), 0L);
+        }
         counts.forEach(count -> unreadByType.put(count.type(), count.unread()));
         return new AlertsResponse(items, counts.stream().mapToLong(AlertRepository.Counts::unread).sum(),
                 unreadByType, repository.maxId(), counts.stream().mapToLong(AlertRepository.Counts::starred).sum());

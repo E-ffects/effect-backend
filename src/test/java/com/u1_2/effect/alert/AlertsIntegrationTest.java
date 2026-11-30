@@ -50,6 +50,13 @@ class AlertsIntegrationTest {
     void 원본에서_알림을_생성한다() {
         sources.refresh();
         criticalId = id("고위험");
+        // 정책 변경 전에 저장된 알림도 조회·읽음·숨김이 가능해야 함
+        jdbcClient.sql("""
+                INSERT INTO app.alert (source_key, type, rma_id, corrective_action_id, target_label,
+                                       reason, check_items, created_at)
+                VALUES ('legacy-suspected', '재발 의심', 'RMA-B', 'CA-02', 'PCB-B · RMA-B',
+                        '기존 알림', '기존 확인 항목', '2025-12-19T01:00:00Z')
+                """).update();
         suspectedId = id("재발 의심");
     }
 
@@ -110,53 +117,86 @@ class AlertsIntegrationTest {
     }
 
     @Test
-    void 반복_재발은_같은_조사의_서로_다른_확정_접수와_조사_번호를_사용한다() throws Exception {
+    void 재발을_제안한_완료_결과에서_Lot과_원인별로_검토_요청을_한번_만든다() throws Exception {
         jdbcClient.sql("""
-                INSERT INTO pcb.corrective_action VALUES ('CA-02', 'INV-01'), ('CA-03', 'INV-01');
-                INSERT INTO pcb.rma_claim (rma_id, reported_part_no) VALUES ('RMA-NEW', 'PCB-N');
-                INSERT INTO pcb.rma_item VALUES ('ITEM-N', 'RMA-NEW');
-                INSERT INTO pcb.recurrence_review VALUES
-                    ('REV-03', 'ITEM-B1', 'CA-02', 'RECURRENCE', '2025-12-20T00:00:00Z'),
-                    ('REV-04', 'ITEM-B2', 'CA-03', 'RECURRENCE', '2025-12-21T00:00:00Z'),
-                    ('REV-05', 'ITEM-N', 'CA-02', 'RECURRENCE', '2025-12-20T01:00:00Z');
-                INSERT INTO pcb.investigation_claim VALUES ('INV-01', 'RMA-A');
-                INSERT INTO app.rma_recurrence_decision (rma_id, decision, decided_by, decided_by_name, decided_at)
-                VALUES ('RMA-NEW', 'NEW', 91001, '품질 A', '2025-12-21T00:00:00Z');
+                INSERT INTO pcb.rma_claim (rma_id, reported_part_no)
+                VALUES ('RMA-C', 'PCB-C'), ('RMA-D', 'PCB-D'), ('RMA-E', 'PCB-E'), ('RMA-F', 'PCB-F');
                 """).update();
+        recurrenceResult("pending-a", "RMA-A", "SUCCEEDED", "PENDING_CAUSE_REVIEW", null,
+                "LOT-1", "CAUSE-1", false, "2025-12-20T00:00:00Z");
+        recurrenceResult("followup-b", "RMA-B", "PARTIAL", "RECURRENCE", "확산형 재발",
+                "LOT-1", "CAUSE-1", true, "2025-12-20T01:00:00Z");
+        recurrenceResult("same-key-c", "RMA-C", "SUCCEEDED", "RECURRENCE", "재발",
+                "LOT-1", "CAUSE-1", false, "2025-12-20T02:00:00Z");
+        recurrenceResult("other-cause-d", "RMA-D", "SUCCEEDED", "RECURRENCE", "재발",
+                "LOT-1", "CAUSE-2", false, "2025-12-20T03:00:00Z");
+        recurrenceResult("other-lot-e", "RMA-E", "SUCCEEDED", "RECURRENCE", "재발",
+                "LOT-2", "CAUSE-1", false, "2025-12-20T04:00:00Z");
+        recurrenceResult("missing-lot-f", "RMA-F", "SUCCEEDED", "RECURRENCE", "재발",
+                null, "CAUSE-1", false, "2025-12-20T05:00:00Z");
         sources.refresh();
-        mvc.perform(quality(get(ALERTS)).param("type", "반복 재발"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.content.items").isEmpty());
+        sources.refresh();
 
-        jdbcClient.sql("""
-                INSERT INTO app.rma_recurrence_decision (rma_id, decision, decided_by, decided_by_name, decided_at)
-                VALUES ('RMA-A', 'RECURRENCE', 91001, '품질 A', '2025-12-22T01:00:00Z')
-                """).update();
-        sources.refresh();
-        sources.refresh();
-        mvc.perform(quality(get(ALERTS)).param("type", "반복 재발"))
+        mvc.perform(quality(get(ALERTS)).param("type", "재발 검토 요청"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.items.length()").value(1))
-                .andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-A"))
-                .andExpect(jsonPath("$.content.items[0].pattern_id").value("INV-01"))
-                .andExpect(jsonPath("$.content.items[0].created_at").value("2025-12-22T10:00:00+09:00"));
+                .andExpect(jsonPath("$.content.items[*].rma_id", containsInAnyOrder("RMA-B", "RMA-D", "RMA-E")))
+                .andExpect(jsonPath("$.content.items[2].rma_id").value("RMA-B"))
+                .andExpect(jsonPath("$.content.items[2].recur_id").value("CA-02"))
+                .andExpect(jsonPath("$.content.items[2].pattern_id").value("INV-01"))
+                .andExpect(jsonPath("$.content.items[2].reason").value("AI가 확산형 재발을 제안함"))
+                .andExpect(jsonPath("$.content.unread_by_type['재발 검토 요청']").value(3));
     }
 
     @Test
-    void 확산형_재발을_확정한_접수에만_한번_알림을_생성한다() throws Exception {
+    void 이미_판정했거나_최근_완료_결과에서_재발이_아닌_경우_검토_요청을_만들지_않는다() throws Exception {
         jdbcClient.sql("""
+                INSERT INTO pcb.corrective_action VALUES ('CA-02', 'INV-01');
+                INSERT INTO pcb.rma_item VALUES ('ITEM-A', 'RMA-A');
+                INSERT INTO pcb.recurrence_review VALUES
+                    ('REV-CONFIRMED-A', 'ITEM-A', 'CA-02', 'RECURRENCE', '2025-12-20T00:00:00Z'),
+                    ('REV-CONFIRMED-B', 'ITEM-B1', 'CA-02', 'RECURRENCE', '2025-12-20T01:00:00Z');
                 INSERT INTO app.rma_recurrence_decision (rma_id, decision, decided_by, decided_by_name, decided_at)
-                VALUES ('RMA-A', 'SPREAD_RECURRENCE', :user, '품질 A', '2025-12-20T01:00:00Z'),
-                       ('RMA-B', 'RECURRENCE', :user, '품질 A', '2025-12-20T02:00:00Z')
+                VALUES ('RMA-A', 'SPREAD_RECURRENCE', :user, '품질 A', '2025-12-22T01:00:00Z');
                 """).param("user", USER).update();
-        sources.refresh();
+        recurrenceResult("decided-a", "RMA-A", "SUCCEEDED", "RECURRENCE", "확산형 재발",
+                "LOT-1", "CAUSE-1", false, "2025-12-20T00:00:00Z");
+        recurrenceResult("old-b", "RMA-B", "SUCCEEDED", "RECURRENCE", "재발",
+                "LOT-2", "CAUSE-1", false, "2025-12-20T01:00:00Z");
+        recurrenceResult("new-b", "RMA-B", "SUCCEEDED", "PRE_ACTION_PRODUCT", "조치 전 생산품",
+                "LOT-2", "CAUSE-1", false, "2025-12-20T02:00:00Z");
         sources.refresh();
 
-        mvc.perform(quality(get(ALERTS)).param("type", "확산형").param("after_id", Long.toString(suspectedId)))
+        for (String type : new String[]{"재발 검토 요청", "반복 재발", "확산형", "재발 의심"}) {
+            mvc.perform(quality(get(ALERTS)).param("type", type).param("after_id", Long.toString(suspectedId)))
+                    .andExpect(status().isOk()).andExpect(jsonPath("$.content.items").isEmpty());
+        }
+    }
+
+    @Test
+    void 원인_확인_대기는_아직_원인이_확정되지_않은_접수에만_한번_알린다() throws Exception {
+        recurrenceResult("pending-old-a", "RMA-A", "SUCCEEDED", "PENDING_CAUSE_REVIEW", null,
+                null, null, false, "2025-12-20T00:00:00Z");
+        recurrenceResult("pending-b", "RMA-B", "PARTIAL", "PENDING_CAUSE_REVIEW", null,
+                "LOT-1", "CAUSE-1", false, "2025-12-20T01:00:00Z");
+        jdbcClient.sql("""
+                INSERT INTO app.cause_decision (rma_id, analysis_id, analysis_level, approval_status, decided_at)
+                VALUES ('RMA-B', 'pending-b', 'L2', 'CONFIRMED', '2025-12-20T02:00:00Z')
+                """).update();
+        sources.refresh();
+        recurrenceResult("pending-new-a", "RMA-A", "PARTIAL", "PENDING_CAUSE_REVIEW", null,
+                null, null, false, "2025-12-20T03:00:00Z");
+        sources.refresh();
+
+        mvc.perform(quality(get(ALERTS)).param("type", "원인 확인 요청"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.items.length()").value(1))
                 .andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-A"))
-                .andExpect(jsonPath("$.content.items[0].created_at").value("2025-12-20T10:00:00+09:00"))
-                .andExpect(jsonPath("$.content.unread_by_type['확산형']").value(1));
+                .andExpect(jsonPath("$.content.items[0].created_at").value("2025-12-20T09:00:00+09:00"))
+                .andExpect(jsonPath("$.content.unread_by_type['원인 확인 요청']").value(1));
+        mvc.perform(quality(get(ALERTS)).param("type", "재발 검토 요청"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.items").isEmpty());
+        mvc.perform(request(get(ALERTS), USER, Role.CS).param("type", "원인 확인 요청"))
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -198,7 +238,9 @@ class AlertsIntegrationTest {
                 .andExpect(jsonPath("$.content.unread").value(2))
                 .andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-B"))
                 .andExpect(jsonPath("$.content.items[0].recur_id").value("CA-02"))
-                .andExpect(jsonPath("$.content.unread_by_type['고위험']").value(1));
+                .andExpect(jsonPath("$.content.unread_by_type['고위험']").value(1))
+                .andExpect(jsonPath("$.content.unread_by_type['재발 검토 요청']").value(0))
+                .andExpect(jsonPath("$.content.unread_by_type['원인 확인 요청']").value(0));
         mvc.perform(quality(get(ALERTS)).param("after_id", Long.toString(criticalId)).param("type", "재발 의심"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.items.length()").value(1))
@@ -238,6 +280,21 @@ class AlertsIntegrationTest {
         mvc.perform(get(ALERTS).contextPath("/api")).andExpect(status().isUnauthorized());
         mvc.perform(request(get(ALERTS), USER, Role.CS)).andExpect(status().isForbidden());
         mvc.perform(quality(get(ALERTS)).param("limit", "101")).andExpect(status().isBadRequest());
+    }
+
+    private void recurrenceResult(String id, String rmaId, String state, String status, String suggestion,
+                                  String lot, String cause, boolean followup, String completedAt) {
+        jdbcClient.sql("""
+                INSERT INTO app.ai_analysis (analysis_id, rma_id, mode, analysis_state, created_at, completed_at, result_json)
+                VALUES (:id, :rmaId, 'B', :state, CAST(:completedAt AS timestamptz), CAST(:completedAt AS timestamptz),
+                        jsonb_build_object('recurrence_check', jsonb_build_object(
+                            'status', CAST(:status AS text), 'suggestion', CAST(:suggestion AS text),
+                            'checks', jsonb_build_object('lot_id', CAST(:lot AS text), 'cause_code', CAST(:cause AS text)),
+                            'corrective_action', jsonb_build_object('corrective_action_id', 'CA-02', 'investigation_id', 'INV-01'),
+                            'same_lot_followup', CAST(:followup AS boolean))))
+                """).param("id", id).param("rmaId", rmaId).param("state", state).param("status", status)
+                .param("suggestion", suggestion).param("lot", lot).param("cause", cause).param("followup", followup)
+                .param("completedAt", completedAt).update();
     }
 
     private long id(String type) {
