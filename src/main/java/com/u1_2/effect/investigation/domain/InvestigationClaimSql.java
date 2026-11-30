@@ -6,6 +6,9 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 
 public final class InvestigationClaimSql {
 
+    // 원본 시각은 다른 시간대 표기(Z 등)도 섞일 수 있음. 시간대 차이는 하루를 넘지 않으므로 이틀 여유면 빠지는 접수가 없음
+    private static final int SCAN_MARGIN_DAYS = 2;
+
     public static final String CURRENT_ITEMS = """
             , current_items AS (
                 SELECT item.rma_item_id, item.rma_id, item.verified_defect_qty
@@ -30,13 +33,18 @@ public final class InvestigationClaimSql {
             )
             """.formatted(RmaHistoryOrder.SYMPTOM);
 
+    // 시각을 변환한 조건만 있으면 접수 건수를 수십 건으로 낮게 예측해 뒤 집계가 중첩 루프로 느려짐.
+    // 날짜 문자열로 앞뒤 여유를 두고 먼저 거르면 컬럼 통계를 쓰고, 정확한 경계는 변환한 시각으로 다시 판단함
     public static final String SCOPED_CLAIMS = """
-            WITH claims AS (
+            WITH scanned_claims AS MATERIALIZED (
                 SELECT rma_id, reported_part_no, opened_at::timestamptz AS opened_at,
-                       opened_at::timestamptz >= :start AS is_current
+                       opened_at::timestamptz >= :previousStart AND opened_at::timestamptz < :end AS in_period
                 FROM pcb.rma_claim
-                WHERE opened_at::timestamptz >= :previousStart AND opened_at::timestamptz < :end
+                WHERE opened_at >= :scanFrom AND opened_at < :scanTo
                   AND (CAST(:product AS text) IS NULL OR reported_part_no = :product)
+            ), claims AS (
+                SELECT rma_id, reported_part_no, opened_at, opened_at >= :start AS is_current
+                FROM scanned_claims WHERE in_period
             ), current_claims AS (
                 SELECT * FROM claims WHERE is_current
             )
@@ -57,6 +65,8 @@ public final class InvestigationClaimSql {
             JdbcClient client, KoreaDateRange period, String sql, String product
     ) {
         return client.sql(sql).param("previousStart", period.previousStart()).param("start", period.start())
-                .param("end", period.end()).param("product", product);
+                .param("end", period.end()).param("product", product)
+                .param("scanFrom", period.previousStart().toLocalDate().minusDays(SCAN_MARGIN_DAYS).toString())
+                .param("scanTo", period.end().toLocalDate().plusDays(SCAN_MARGIN_DAYS).toString());
     }
 }
