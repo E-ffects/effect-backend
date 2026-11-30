@@ -70,7 +70,8 @@ public class RmaListService {
                 row.majorName(), row.minorName(), row.classificationStatus(), row.claimedDefectQty(),
                 quality ? row.severity() : null, row.analysisLevel(), row.csStatus(), quality ? row.qaStatus() : null,
                 row.intakeState(), row.analysisState(), quality ? row.approvalStatus() : null,
-                quality ? row.recurrenceVerdict() : null
+                quality ? row.recurrenceVerdict() : null,
+                quality && row.sameLotFollowup() ? Boolean.TRUE : null
         )).toList();
     }
 

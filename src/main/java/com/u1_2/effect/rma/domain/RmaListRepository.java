@@ -35,7 +35,8 @@ public class RmaListRepository {
                                    WHEN 'NEW' THEN 'NOT_APPLICABLE'
                                    WHEN 'RECURRENCE' THEN 'RECURRENCE'
                                    WHEN 'SPREAD_RECURRENCE' THEN 'RECURRENCE' END,
-                                r.verdict, a.result_json #>> '{recurrence_check,status}') AS recurrence_verdict
+                                r.verdict, a.result_json #>> '{recurrence_check,status}') AS recurrence_verdict,
+                       COALESCE((a.result_json #>> '{recurrence_check,same_lot_followup}')::boolean, FALSE) AS same_lot_followup
                 FROM pcb.rma_claim c
                 JOIN pcb.customer u ON u.customer_id = c.customer_id
                 LEFT JOIN app.intake i ON i.rma_id = c.rma_id
@@ -146,7 +147,7 @@ public class RmaListRepository {
                 row.getLong("claimed_defect_qty"), row.getObject("severity", Integer.class),
                 row.getString("analysis_level"), row.getString("cs_status"), row.getString("qa_status"),
                 row.getString("intake_state"), row.getString("analysis_state"), row.getString("approval_status"),
-                row.getString("recurrence_verdict"));
+                row.getString("recurrence_verdict"), row.getBoolean("same_lot_followup"));
     }
 
     // 검색 조건은 페이지 번호와 독립적임. 페이지를 옮겨도 같은 조건을 다시 사용함
@@ -176,7 +177,8 @@ public class RmaListRepository {
             String rmaId, OffsetDateTime openedAt, String customerName, String reportedPartNo,
             String detectionStage, String majorName, String minorName, String classificationStatus,
             long claimedDefectQty, Integer severity, String analysisLevel, String csStatus,
-            String qaStatus, String intakeState, String analysisState, String approvalStatus, String recurrenceVerdict
+            String qaStatus, String intakeState, String analysisState, String approvalStatus, String recurrenceVerdict,
+            boolean sameLotFollowup
     ) {
     }
 
