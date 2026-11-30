@@ -15,18 +15,9 @@ public class RmaIntakeRepository {
 
     private final JdbcClient jdbcClient;
 
-    public void lockRegistration() {
-        // 같은 멱등 키를 동시에 저장하지 않도록 트랜잭션이 끝날 때까지 잠금
-        jdbcClient.sql("SELECT pg_advisory_xact_lock(14531)")
-                .query((row, index) -> true).single();
-    }
-
     public Optional<String> findRegisteredId(long userId, String key) {
         return jdbcClient.sql("""
-                SELECT c.rma_id
-                FROM pcb.rma_claim c
-                JOIN app.intake i ON i.rma_id = c.rma_id
-                WHERE i.created_by = :userId AND c.idempotency_key = :key
+                SELECT rma_id FROM app.intake WHERE created_by = :userId AND idempotency_key = :key
                 """).param("userId", userId).param("key", key).query(String.class).optional();
     }
 
@@ -52,6 +43,19 @@ public class RmaIntakeRepository {
                 """).param("issued", issued).query(Long.class).single();
     }
 
+    /**
+     * 같은 사용자·멱등 키의 접수 기록을 먼저 선점함. 같은 키를 처리 중인 트랜잭션이 있으면 그 결과를 기다림.
+     * 이미 저장된 키면 false를 반환하고 아무것도 쓰지 않음.
+     */
+    public boolean claimIntake(IntakeRow row) {
+        return jdbcClient.sql("""
+                INSERT INTO app.intake (rma_id, intake_state, customer_request, created_by, idempotency_key,
+                    created_at, updated_at)
+                VALUES (:rmaId, 'PROCESSING', :customerRequest, :userId, :idempotencyKey, :createdAt, :createdAt)
+                ON CONFLICT (created_by, idempotency_key) DO NOTHING
+                """).paramSource(row).update() == 1;
+    }
+
     public boolean customerExists(String customerId) {
         return jdbcClient.sql("SELECT EXISTS (SELECT 1 FROM pcb.customer WHERE customer_id = :customerId)")
                 .param("customerId", customerId).query(Boolean.class).single();
@@ -72,7 +76,7 @@ public class RmaIntakeRepository {
                 """).param("lotId", lotId).param("partNo", partNo).query(Boolean.class).single();
     }
 
-    public void insert(IntakeRow row) {
+    public void insertClaim(IntakeRow row) {
         jdbcClient.sql("""
                 INSERT INTO pcb.rma_claim (rma_id, external_claim_id, customer_id, opened_at, occurred_at,
                     raw_text, reported_part_no, reported_lot_no, reported_date_code, detection_stage,
@@ -84,10 +88,6 @@ public class RmaIntakeRepository {
                 INSERT INTO pcb.rma_item (rma_item_id, rma_id, panel_id, lot_id, shipment_lot_id, input_qty,
                     claimed_defect_qty, returned_qty, verified_defect_qty, trace_status)
                 VALUES (:itemId, :rmaId, :panelId, :lotId, NULL, :inputQty, :claimedDefectQty, 0, NULL, :traceStatus)
-                """).paramSource(row).update();
-        jdbcClient.sql("""
-                INSERT INTO app.intake (rma_id, intake_state, customer_request, created_by, created_at, updated_at)
-                VALUES (:rmaId, 'PROCESSING', :customerRequest, :userId, :createdAt, :createdAt)
                 """).paramSource(row).update();
     }
 
