@@ -14,7 +14,15 @@ CREATE TABLE pcb.rma_item (
 CREATE TABLE pcb.service_action (
     action_id TEXT PRIMARY KEY,
     rma_item_id TEXT NOT NULL REFERENCES pcb.rma_item,
+    decided_at TEXT,
     executed_at TEXT
+);
+
+CREATE TABLE pcb.communication (
+    message_id TEXT PRIMARY KEY,
+    rma_id TEXT,
+    audience TEXT,
+    sent_at TEXT
 );
 
 CREATE TABLE pcb.loss_ledger (
@@ -36,11 +44,14 @@ INSERT INTO pcb.rma_item VALUES
 
 -- RMA-D의 첫 실행은 12월 31일이지만 마지막 실행은 1월 1일이므로 그날을 종료일로 봄
 INSERT INTO pcb.service_action VALUES
-    ('ACTION-C1', 'ITEM-C1', '2025-12-31T15:00:00+09:00'),
-    ('ACTION-C2', 'ITEM-C2', '2025-12-31T23:59:59+09:00'),
-    ('ACTION-D1', 'ITEM-D1', '2025-12-31T17:00:00+09:00'),
-    ('ACTION-D2', 'ITEM-D1', '2025-12-31T15:00:00Z'),
-    ('ACTION-E1', 'ITEM-E1', NULL);
+    ('ACTION-C1', 'ITEM-C1', '2025-12-30T15:00:00+09:00', '2025-12-31T15:00:00+09:00'),
+    ('ACTION-C2', 'ITEM-C2', '2025-12-30T16:00:00+09:00', '2025-12-31T23:59:59+09:00'),
+    ('ACTION-D1', 'ITEM-D1', '2025-12-31T16:00:00+09:00', '2025-12-31T17:00:00+09:00'),
+    ('ACTION-D2', 'ITEM-D1', '2025-12-31T16:00:00+09:00', '2025-12-31T15:00:00Z'),
+    ('ACTION-E1', 'ITEM-E1', '2025-12-11T10:00:00+09:00', NULL);
+
+INSERT INTO pcb.communication VALUES
+    ('MSG-E1', 'RMA-E', 'customer', '2025-12-10T20:00:00+09:00');
 
 INSERT INTO pcb.loss_ledger VALUES
     ('LOSS-1', '2025-12-30T15:00:00Z', 1000),

@@ -1,8 +1,10 @@
 CREATE SCHEMA IF NOT EXISTS pcb;
 CREATE TABLE pcb.rma_claim (rma_id TEXT PRIMARY KEY, reported_part_no TEXT, opened_at TEXT);
-CREATE TABLE pcb.rma_item (rma_item_id TEXT PRIMARY KEY, rma_id TEXT, verified_defect_qty INTEGER);
+CREATE TABLE pcb.rma_item (rma_item_id TEXT PRIMARY KEY, rma_id TEXT, shipment_lot_id TEXT, verified_defect_qty INTEGER);
+CREATE TABLE pcb.shipment (shipment_id TEXT PRIMARY KEY, shipped_at TEXT, board_qty INTEGER);
+CREATE TABLE pcb.shipment_lot (shipment_lot_id TEXT PRIMARY KEY, shipment_id TEXT, board_qty INTEGER);
 CREATE TABLE pcb.loss_ledger (investigation_id TEXT, occurred_at TEXT, amount_krw BIGINT);
-CREATE TABLE pcb.investigation (investigation_id TEXT PRIMARY KEY, title TEXT, analysis_level TEXT, status TEXT);
+CREATE TABLE pcb.investigation (investigation_id TEXT PRIMARY KEY, title TEXT, analysis_level TEXT, status TEXT, opened_at TEXT, closed_at TEXT, reopened_from TEXT);
 CREATE TABLE pcb.investigation_claim (investigation_id TEXT, rma_id TEXT, linked_at TEXT);
 CREATE TABLE pcb.symptom_definition (minor_code TEXT PRIMARY KEY, major_name TEXT);
 CREATE TABLE pcb.symptom_assessment (assessment_id TEXT PRIMARY KEY, rma_item_id TEXT, primary_label TEXT, created_at TEXT);
@@ -30,10 +32,22 @@ INSERT INTO pcb.rma_claim VALUES
     ('RMA-D', 'PCB-D', '2025-12-31T16:00:00+09:00'),
     ('RMA-F', 'PCB-A', '2025-12-31T15:00:00Z');
 
-INSERT INTO pcb.rma_item VALUES
-    ('A1', 'RMA-A', 10), ('A2', 'RMA-A', 5), ('B1', 'RMA-B', 5), ('C1', 'RMA-C', NULL);
+INSERT INTO pcb.shipment VALUES
+    ('SH-PREV', '2025-11-15T00:00:00+09:00', 10000),
+    ('SH-CURR', '2025-12-10T00:00:00+09:00', 10000);
+INSERT INTO pcb.shipment_lot VALUES
+    ('SL-PREV', 'SH-PREV', 10000),
+    ('SL-CURR', 'SH-CURR', 10000);
 
-INSERT INTO pcb.investigation VALUES ('INV-A', '납땜 불량 조사', 'L3', 'ANALYSIS'), ('INV-C', '회로 불량 조사', 'L2', 'CLOSED');
+INSERT INTO pcb.rma_item VALUES
+    ('P1', 'RMA-P', 'SL-PREV', 20),
+    ('A1', 'RMA-A', 'SL-CURR', 10), ('A2', 'RMA-A', 'SL-CURR', 5), ('B1', 'RMA-B', 'SL-CURR', 5), ('C1', 'RMA-C', NULL, NULL);
+
+INSERT INTO pcb.investigation VALUES
+    ('INV-A', '납땜 불량 조사', 'L3', 'ANALYSIS', '2025-11-01T00:00:00+09:00', NULL, NULL),
+    ('INV-C', '회로 불량 조사', 'L2', 'CLOSED', '2025-01-01T00:00:00+09:00', '2025-03-01T00:00:00+09:00', NULL),
+    ('INV-OLD-1', '과거 종결 조사 1', 'L2', 'CLOSED', '2025-01-01T00:00:00+09:00', '2025-05-01T00:00:00+09:00', NULL),
+    ('INV-OLD-REOPEN', '과거 종결 조사 재발', 'L2', 'ANALYSIS', '2025-08-01T00:00:00+09:00', NULL, 'INV-OLD-1');
 
 -- 같은 RMA의 중복 연결과 동일 조사에 속한 기간 밖 접수도 들어 있음
 INSERT INTO pcb.investigation_claim VALUES

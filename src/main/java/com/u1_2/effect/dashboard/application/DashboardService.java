@@ -4,6 +4,7 @@ import com.u1_2.effect.dashboard.domain.DashboardRepository;
 import com.u1_2.effect.dashboard.presentation.dto.CsDashboardResponse;
 import com.u1_2.effect.dashboard.presentation.dto.CsDashboardResponse.Kpis;
 import com.u1_2.effect.dashboard.presentation.dto.CsDashboardResponse.Period;
+import com.u1_2.effect.dashboard.presentation.dto.CsDashboardResponse.Rate;
 import com.u1_2.effect.dashboard.presentation.dto.DashboardSummaryResponse;
 import com.u1_2.effect.dashboard.presentation.dto.GetDashboardRequest;
 import com.u1_2.effect.global.time.KoreaDateRange;
@@ -29,9 +30,17 @@ public class DashboardService {
 
         var asOf = KoreaTime.inSeoul(OffsetDateTime.now(appClock));
         var period = KoreaDateRange.resolve(request.from(), request.to(), asOf.toLocalDate());
-        var values = repository.findKpis(period.start(), period.end());
+        var values = repository.findKpis(period.start(), period.end(), asOf);
         return new CsDashboardResponse(new Period(period.from(), period.to()), asOf,
-                new Kpis(values.receivedCount(), values.pendingCount(), values.closedCount(), values.estimatedLossKrw()));
+                new Kpis(values.receivedCount(), values.pendingCount(), values.closedCount(),
+                        values.estimatedLossKrw(),
+                        rate(values.replySlaNum(), values.replySlaDen()),
+                        rate(values.actionExecNum(), values.actionExecDen())));
+    }
+
+    private Rate rate(long numerator, long denominator) {
+        return new Rate(denominator == 0 ? null : Math.round(numerator * 1000.0 / denominator) / 10.0,
+                numerator, denominator);
     }
 
     public DashboardSummaryResponse getCsSummary(GetDashboardRequest request, Role role) {
