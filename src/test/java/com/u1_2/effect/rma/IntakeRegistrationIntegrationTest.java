@@ -480,7 +480,13 @@ class IntakeRegistrationIntegrationTest {
                 .andExpect(status().isUnauthorized());
 
         var timeout = startAnalysis("analysis-timeout", RAW_TEXT);
-        jdbcClient.sql("UPDATE app.ai_analysis SET poll_started_at = CURRENT_TIMESTAMP - INTERVAL '41 seconds' "
+        jdbcClient.sql("UPDATE app.ai_analysis SET poll_started_at = CURRENT_TIMESTAMP - INTERVAL '60 seconds' "
+                       + "WHERE analysis_id = :id").param("id", timeout.analysisId()).update();
+        pollNow(timeout.analysisId());
+        findAnalysis(timeout.rmaId(), Role.QUALITY)
+                .andExpect(jsonPath("$.content.analysis_state").value("RUNNING"));
+
+        jdbcClient.sql("UPDATE app.ai_analysis SET poll_started_at = CURRENT_TIMESTAMP - INTERVAL '76 seconds' "
                        + "WHERE analysis_id = :id").param("id", timeout.analysisId()).update();
         pollNow(timeout.analysisId());
         findAnalysis(timeout.rmaId(), Role.QUALITY)
