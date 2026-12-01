@@ -13,7 +13,7 @@ CREATE TABLE pcb.cause_assessment (
 );
 CREATE TABLE pcb.claim_cause (rma_item_id TEXT, cause_assessment_id TEXT, applicability TEXT, decided_at TEXT);
 CREATE TABLE pcb.corrective_action (
-    corrective_action_id TEXT PRIMARY KEY, investigation_id TEXT, action_category TEXT, implemented_at TEXT
+    corrective_action_id TEXT PRIMARY KEY, investigation_id TEXT, action_category TEXT, implemented_at TEXT, description TEXT
 );
 CREATE TABLE pcb.effectiveness_check (check_id TEXT PRIMARY KEY, corrective_action_id TEXT, result TEXT, checked_at TEXT);
 CREATE TABLE pcb.recurrence_review (
@@ -63,8 +63,8 @@ INSERT INTO pcb.claim_cause VALUES
     ('B1', 'CA-A', 'APPLIES', '2026-01-01T00:00:00+09:00');
 
 INSERT INTO pcb.corrective_action VALUES
-    ('ACT-A', 'INV-A', 'PROCESS_CONTROL', '2025-12-02T15:00:00Z'),
-    ('ACT-C', 'INV-C', 'PROCESS_CONTROL', '2025-12-20T00:00:00+09:00');
+    ('ACT-A', 'INV-A', 'PROCESS_CONTROL', '2025-12-02T15:00:00Z', '공정 관리 기준 강화'),
+    ('ACT-C', 'INV-C', 'PROCESS_CONTROL', '2025-12-20T00:00:00+09:00', '공정 조건 재설정');
 INSERT INTO pcb.effectiveness_check VALUES
     ('E1', 'ACT-A', 'EFFECTIVE', '2025-12-10T00:00:00+09:00'),
     ('E2', 'ACT-A', 'NOT_EFFECTIVE', '2026-01-01T00:00:00+09:00'),

@@ -1,7 +1,6 @@
 ALTER TABLE pcb.rma_item ADD COLUMN lot_id TEXT;
 ALTER TABLE pcb.claim_cause ADD COLUMN claim_cause_id TEXT;
 ALTER TABLE pcb.corrective_action
-    ADD COLUMN description TEXT,
     ADD COLUMN verification_status TEXT,
     ADD COLUMN selected_at TEXT;
 
