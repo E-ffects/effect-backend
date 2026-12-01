@@ -40,7 +40,13 @@ class CsDashboardIntegrationTest {
                 .andExpect(jsonPath("$.content.kpis.received_count").value(3))
                 .andExpect(jsonPath("$.content.kpis.pending_count").value(3))
                 .andExpect(jsonPath("$.content.kpis.closed_count").value(1))
-                .andExpect(jsonPath("$.content.kpis.estimated_loss_krw").value(1500));
+                .andExpect(jsonPath("$.content.kpis.estimated_loss_krw").value(1500))
+                .andExpect(jsonPath("$.content.kpis.first_reply_sla_rate.value").value(100.0))
+                .andExpect(jsonPath("$.content.kpis.first_reply_sla_rate.num").value(1))
+                .andExpect(jsonPath("$.content.kpis.first_reply_sla_rate.den").value(1))
+                .andExpect(jsonPath("$.content.kpis.customer_action_execution_rate.value").value(50.0))
+                .andExpect(jsonPath("$.content.kpis.customer_action_execution_rate.num").value(1))
+                .andExpect(jsonPath("$.content.kpis.customer_action_execution_rate.den").value(2));
     }
 
     @Test

@@ -50,6 +50,14 @@ class QualityDashboardIntegrationTest {
                 .andExpect(jsonPath("$.content.kpis.cause_confirm_rate.num").value(1))
                 .andExpect(jsonPath("$.content.kpis.cause_confirm_rate.den").value(4))
                 .andExpect(jsonPath("$.content.kpis.countermeasure_effect_rate.value").value(50.0))
+                .andExpect(jsonPath("$.content.kpis.return_defect_ppm.value").value(2000.0))
+                .andExpect(jsonPath("$.content.kpis.return_defect_ppm.previous_value").value(2000.0))
+                .andExpect(jsonPath("$.content.kpis.return_defect_ppm.target_value").value(1800.0))
+                .andExpect(jsonPath("$.content.kpis.return_defect_ppm.defect_qty").value(20))
+                .andExpect(jsonPath("$.content.kpis.return_defect_ppm.shipped_qty").value(10000))
+                .andExpect(jsonPath("$.content.kpis.six_month_recurrence_rate.value").value(50.0))
+                .andExpect(jsonPath("$.content.kpis.six_month_recurrence_rate.num").value(1))
+                .andExpect(jsonPath("$.content.kpis.six_month_recurrence_rate.den").value(2))
                 .andExpect(jsonPath("$.content.defect_top5[0].defect_type").value("납땜"))
                 .andExpect(jsonPath("$.content.defect_top5[0].count").value(2));
     }

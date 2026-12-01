@@ -49,14 +49,63 @@ public class QualityDashboardRepository {
                         LIMIT 1
                     ) check_result ON true
                     WHERE a.implemented_at::timestamptz >= :start AND a.implemented_at::timestamptz < :end
+                ), current_shipments AS (
+                    SELECT sl.shipment_lot_id, sl.board_qty
+                    FROM pcb.shipment s
+                    JOIN pcb.shipment_lot sl ON sl.shipment_id = s.shipment_id
+                    WHERE s.shipped_at::timestamptz >= :start AND s.shipped_at::timestamptz < :end
+                ), previous_shipments AS (
+                    SELECT sl.shipment_lot_id, sl.board_qty
+                    FROM pcb.shipment s
+                    JOIN pcb.shipment_lot sl ON sl.shipment_id = s.shipment_id
+                    WHERE s.shipped_at::timestamptz >= :previousStart AND s.shipped_at::timestamptz < :start
+                ), ppm_totals AS (
+                    SELECT (SELECT coalesce(sum(ri.verified_defect_qty), 0)
+                            FROM pcb.rma_item ri
+                            JOIN current_shipments cs ON cs.shipment_lot_id = ri.shipment_lot_id
+                            WHERE ri.verified_defect_qty IS NOT NULL) AS ppm_defect_qty,
+                           (SELECT coalesce(sum(board_qty), 0) FROM current_shipments) AS ppm_shipped_qty,
+                           (SELECT coalesce(sum(ri.verified_defect_qty), 0)
+                            FROM pcb.rma_item ri
+                            JOIN previous_shipments ps ON ps.shipment_lot_id = ri.shipment_lot_id
+                            WHERE ri.verified_defect_qty IS NOT NULL) AS prev_ppm_defect_qty,
+                           (SELECT coalesce(sum(board_qty), 0) FROM previous_shipments) AS prev_ppm_shipped_qty
+                ), observed_closed AS (
+                    SELECT inv.investigation_id, inv.closed_at::timestamptz AS closed_at
+                    FROM pcb.investigation inv
+                    WHERE inv.closed_at IS NOT NULL
+                      AND inv.closed_at::timestamptz + interval '6 months' <= :end
+                ), six_month_recurrence AS (
+                    SELECT count(*) AS observed_closed_count,
+                           count(*) FILTER (WHERE EXISTS (
+                               SELECT 1
+                               FROM pcb.corrective_action ca
+                               JOIN pcb.recurrence_review rr ON rr.corrective_action_id = ca.corrective_action_id
+                               WHERE ca.investigation_id = oc.investigation_id
+                                 AND rr.verdict = 'RECURRENCE'
+                                 AND rr.reviewed_at::timestamptz >= oc.closed_at
+                                 AND rr.reviewed_at::timestamptz <= oc.closed_at + interval '6 months'
+                           ) OR EXISTS (
+                               SELECT 1
+                               FROM pcb.investigation reopened
+                               WHERE reopened.reopened_from = oc.investigation_id
+                                 AND reopened.opened_at::timestamptz >= oc.closed_at
+                                 AND reopened.opened_at::timestamptz <= oc.closed_at + interval '6 months'
+                           )) AS recurred_closed_count
+                    FROM observed_closed oc
                 )
-                SELECT receipt_counts.*, loss_totals.*, confirmed.*, actions.*,
+                SELECT receipt_counts.*, loss_totals.*, confirmed.*, actions.*, ppm_totals.*, six_month_recurrence.*,
                        (SELECT count(DISTINCT r.rma_id) FROM reviews r
                         WHERE r.verdict = 'PENDING_CAUSE_REVIEW' AND NOT EXISTS (
                             SELECT 1 FROM app.rma_recurrence_decision d
                             WHERE d.rma_id = r.rma_id AND d.decided_at < :end
                         )) AS recurrence_suspected
-                FROM receipt_counts CROSS JOIN loss_totals CROSS JOIN confirmed CROSS JOIN actions
+                FROM receipt_counts
+                CROSS JOIN loss_totals
+                CROSS JOIN confirmed
+                CROSS JOIN actions
+                CROSS JOIN ppm_totals
+                CROSS JOIN six_month_recurrence
                 """, null).query(Totals.class).single();
     }
 
@@ -74,7 +123,10 @@ public class QualityDashboardRepository {
 
     public record Totals(
             long received, long previousReceived, long loss, long previousLoss, long confirmed,
-            long completedActions, long effectiveActions, long recurrenceSuspected
+            long completedActions, long effectiveActions,
+            long ppmDefectQty, long ppmShippedQty, long prevPpmDefectQty, long prevPpmShippedQty,
+            long observedClosedCount, long recurredClosedCount,
+            long recurrenceSuspected
     ) {
     }
 

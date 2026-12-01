@@ -8,6 +8,7 @@ import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Compa
 import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Defect;
 import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Kpis;
 import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Period;
+import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Ppm;
 import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Priority;
 import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.ScorePart;
 import com.u1_2.effect.dashboard.presentation.dto.QualityDashboardResponse.Rate;
@@ -57,7 +58,9 @@ public class QualityDashboardService {
                 new Recurrence(totals.recurrenceSuspected()),
                 comparison(totals.loss(), totals.previousLoss()),
                 rate(totals.confirmed(), totals.received()),
-                rate(totals.effectiveActions(), totals.completedActions())
+                rate(totals.effectiveActions(), totals.completedActions()),
+                ppm(totals.ppmDefectQty(), totals.ppmShippedQty(), totals.prevPpmDefectQty(), totals.prevPpmShippedQty()),
+                rate(totals.recurredClosedCount(), totals.observedClosedCount())
         );
         return new QualityDashboardResponse(new Period(period.from(), period.to()), kpis,
                 defects, repeats.stream().limit(5).toList(),
@@ -91,6 +94,13 @@ public class QualityDashboardService {
 
     private Rate rate(long numerator, long denominator) {
         return new Rate(denominator == 0 ? null : rounded(numerator * 100.0 / denominator), numerator, denominator);
+    }
+
+    private Ppm ppm(long defectQty, long shippedQty, long prevDefectQty, long prevShippedQty) {
+        Double value = shippedQty == 0 ? null : (double) Math.round(defectQty * 1_000_000.0 / shippedQty);
+        Double previousValue = prevShippedQty == 0 ? null : (double) Math.round(prevDefectQty * 1_000_000.0 / prevShippedQty);
+        Double targetValue = previousValue == null ? null : (double) Math.round(previousValue * 0.9);
+        return new Ppm(value, previousValue, targetValue, defectQty, shippedQty);
     }
 
     private double rounded(double value) {

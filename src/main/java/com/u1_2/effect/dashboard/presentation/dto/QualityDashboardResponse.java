@@ -12,8 +12,12 @@ public record QualityDashboardResponse(
 
     public record Kpis(
             Comparison totalRma, Repeats repeatPatterns, Recurrence recurrenceSuspected,
-            Comparison loss, Rate causeConfirmRate, Rate countermeasureEffectRate
+            Comparison loss, Rate causeConfirmRate, Rate countermeasureEffectRate,
+            Ppm returnDefectPpm, Rate sixMonthRecurrenceRate
     ) {
+    }
+
+    public record Ppm(Double value, Double previousValue, Double targetValue, long defectQty, long shippedQty) {
     }
 
     public record Comparison(long value, Double changePct) {
