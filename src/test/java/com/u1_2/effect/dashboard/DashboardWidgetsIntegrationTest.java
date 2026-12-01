@@ -118,7 +118,9 @@ class DashboardWidgetsIntegrationTest {
                 .andExpect(jsonPath("$.content.points[4].to").value("2025-12-31"))
                 .andExpect(jsonPath("$.content.points[4].count").value(3))
                 .andExpect(jsonPath("$.content.countermeasures[0].date").value("2025-12-03"))
-                .andExpect(jsonPath("$.content.countermeasures[0].label").value("ACT-A PROCESS_CONTROL"));
+                .andExpect(jsonPath("$.content.countermeasures[0].label").value("ACT-A PROCESS_CONTROL"))
+                .andExpect(jsonPath("$.content.countermeasures[0].category").value("PROCESS_CONTROL"))
+                .andExpect(jsonPath("$.content.countermeasures[0].description").value("공정 관리 기준 강화"));
     }
 
     @Test

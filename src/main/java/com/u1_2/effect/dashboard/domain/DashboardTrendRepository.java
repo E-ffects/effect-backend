@@ -40,7 +40,7 @@ public class DashboardTrendRepository {
         // 대책은 접수일과 별개인 시행일에 찍으며, 조사에 예전 접수가 연결된 대책도 포함함
         return query(filter, """
                 WITH actions AS (
-                    SELECT corrective_action_id, investigation_id, action_category,
+                    SELECT corrective_action_id, investigation_id, action_category, description,
                            (implemented_at::timestamptz AT TIME ZONE 'Asia/Seoul')::date AS day
                     FROM pcb.corrective_action
                     WHERE implemented_at::timestamptz >= :start AND implemented_at::timestamptz < :end
@@ -56,7 +56,8 @@ public class DashboardTrendRepository {
                       AND EXISTS (SELECT 1 FROM links l WHERE l.rma_id = c.rma_id)
                 )
                 """ + InvestigationClaimSql.CURRENT_ITEMS + InvestigationClaimSql.CLASSIFIED_CLAIMS + """
-                SELECT a.day, concat_ws(' ', a.corrective_action_id, a.action_category) AS label
+                SELECT a.day, concat_ws(' ', a.corrective_action_id, a.action_category) AS label,
+                       a.action_category AS category, a.description
                 FROM actions a
                 WHERE (CAST(:product AS text) IS NULL AND CAST(:defectType AS text) IS NULL)
                    OR EXISTS (
@@ -80,6 +81,6 @@ public class DashboardTrendRepository {
     public record DailyCount(LocalDate day, long count) {
     }
 
-    public record ActionMarker(LocalDate day, String label) {
+    public record ActionMarker(LocalDate day, String label, String category, String description) {
     }
 }

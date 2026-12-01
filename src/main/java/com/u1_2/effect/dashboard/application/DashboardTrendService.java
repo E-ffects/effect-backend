@@ -38,7 +38,7 @@ public class DashboardTrendService {
 
         // 품질 대책 시행 이력은 QUALITY 화면에만 표시함
         var markers = role == Role.QUALITY
-                ? repository.findActionMarkers(filter).stream().map(m -> new Countermeasure(m.day(), m.label())).toList()
+                ? repository.findActionMarkers(filter).stream().map(m -> new Countermeasure(m.day(), m.label(), m.category(), m.description())).toList()
                 : List.<Countermeasure>of();
         return new DashboardTrendResponse(points, markers);
     }
