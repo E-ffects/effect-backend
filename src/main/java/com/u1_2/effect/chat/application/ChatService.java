@@ -86,14 +86,15 @@ public class ChatService {
             throw new AiUnavailableException();
         }
         ChatReply reply = aiClient.chat(new AiClient.ChatRequest(threadId.toString(), user.role().name(),
-                new ChatScopeRef(scope.type().name(), scope.externalId()), request.message(), history, context));
+                new ChatScopeRef(scope.type().name(), scope.externalId()), request.message(), history, context,
+                request.page(), request.today()));
 
         var answer = answer(reply, user.role());
         var answeredAt = OffsetDateTime.now(appClock);
         threads.saveExchange(user.id(), scope, threadId, newThread, request.message(), answer, askedAt, answeredAt);
         logReply(user, scope, threadId, reply);
         return new ChatResponse(threadId, answer.status(), answer.text(), answer.evidence(), answer.suggestions(),
-                KoreaTime.inSeoul(answeredAt));
+                KoreaTime.inSeoul(answeredAt), answer.actions());
     }
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
@@ -125,6 +126,7 @@ public class ChatService {
                 .limit(5).map(e -> new Evidence(e.type(), e.rmaId(), e.label())).toList();
         var suggestions = Optional.ofNullable(reply.suggestions()).orElse(List.of()).stream().filter(Objects::nonNull)
                 .map(s -> new Suggestion(s.task(), s.label())).toList();
-        return new Answer(reply.answer(), reply.status(), evidence, suggestions, reply.modelVersion());
+        var actions = ChatActionPolicy.allowed(reply.actions(), role);
+        return new Answer(reply.answer(), reply.status(), evidence, suggestions, reply.modelVersion(), actions);
     }
 }

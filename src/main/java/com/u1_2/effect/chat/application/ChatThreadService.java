@@ -5,6 +5,7 @@ import com.u1_2.effect.chat.domain.ChatRepository;
 import com.u1_2.effect.chat.domain.ChatRepository.NewMessage;
 import com.u1_2.effect.chat.domain.ChatScope;
 import com.u1_2.effect.chat.domain.ChatScopeType;
+import com.u1_2.effect.chat.presentation.dto.ChatResponse;
 import com.u1_2.effect.chat.presentation.dto.ChatResponse.Evidence;
 import com.u1_2.effect.chat.presentation.dto.ChatResponse.Suggestion;
 import com.u1_2.effect.chat.presentation.dto.ChatThreadResponse;
@@ -80,6 +81,10 @@ public class ChatThreadService {
     }
 
     public record Answer(String text, String status, List<Evidence> evidence, List<Suggestion> suggestions,
-                         String modelVersion) {
+                         String modelVersion, List<ChatResponse.Action> actions) {
+        public Answer(String text, String status, List<Evidence> evidence, List<Suggestion> suggestions,
+                      String modelVersion) {
+            this(text, status, evidence, suggestions, modelVersion, List.of());
+        }
     }
 }
