@@ -6,8 +6,17 @@ import java.util.UUID;
 
 public record ChatResponse(
         UUID threadId, String status, String answer, List<Evidence> evidence, List<Suggestion> suggestions,
-        OffsetDateTime createdAt
+        OffsetDateTime createdAt, List<Action> actions
 ) {
+    public ChatResponse(UUID threadId, String status, String answer, List<Evidence> evidence,
+                        List<Suggestion> suggestions, OffsetDateTime createdAt) {
+        this(threadId, status, answer, evidence, suggestions, createdAt, List.of());
+    }
+
+    /** 화면을 움직이는 지시. 화면은 허용된 경로·쿼리인지 한 번 더 확인한 뒤 적용함 */
+    public record Action(String type, String path, java.util.Map<String, String> query, String summary) {
+    }
+
     /** rma_id가 있으면 화면이 그 RMA를 열 수 있음 */
     public record Evidence(String type, String rmaId, String label) {
     }

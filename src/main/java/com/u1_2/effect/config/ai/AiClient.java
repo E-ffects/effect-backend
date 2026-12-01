@@ -3,6 +3,7 @@ package com.u1_2.effect.config.ai;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import tools.jackson.databind.JsonNode;
 
@@ -33,7 +34,12 @@ public interface AiClient {
 
     // ---- 챗봇 계약 (docs/CHAT_AI_API.md). context는 범위별 모양이 달라 JSON으로 둠
     record ChatRequest(String threadId, String audience, ChatScopeRef scope, String message,
-                       List<ChatTurn> history, JsonNode context) {
+                       List<ChatTurn> history, JsonNode context, String page, LocalDate today) {
+        /** 화면 조작 정보(page, today)가 없는 질문 */
+        public ChatRequest(String threadId, String audience, ChatScopeRef scope, String message,
+                           List<ChatTurn> history, JsonNode context) {
+            this(threadId, audience, scope, message, history, context, null, null);
+        }
     }
 
     record ChatScopeRef(String type, String id) {
@@ -44,7 +50,17 @@ public interface AiClient {
 
     record ChatReply(String status, String intent, String answer, List<ChatEvidence> evidence,
                      List<ChatSuggestion> suggestions, List<String> warnings, String modelVersion,
-                     Integer elapsedMs) {
+                     Integer elapsedMs, List<ChatAction> actions) {
+        /** 화면 조작이 없는 응답 */
+        public ChatReply(String status, String intent, String answer, List<ChatEvidence> evidence,
+                         List<ChatSuggestion> suggestions, List<String> warnings, String modelVersion,
+                         Integer elapsedMs) {
+            this(status, intent, answer, evidence, suggestions, warnings, modelVersion, elapsedMs, List.of());
+        }
+    }
+
+    /** 화면을 움직이는 지시. type은 navigate(경로 + 쿼리)뿐이고 summary는 화면에 보일 한 줄 */
+    record ChatAction(String type, String path, Map<String, String> query, String summary) {
     }
 
     record ChatEvidence(String type, String rmaId, String label) {

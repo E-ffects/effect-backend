@@ -14,8 +14,16 @@ import java.util.UUID;
 public record ChatRequest(
         @NotBlank @Size(max = 1000) String message,
         @NotNull @Valid Scope scope,
-        UUID threadId
+        UUID threadId,
+        /** 지금 보는 화면 경로(예: /rmas). GENERAL 질문이 화면 조작일 때 어디에 적용할지 정함 */
+        @Size(max = 64) String page,
+        /** 화면의 오늘 날짜. "지난달", "최근 2주" 같은 상대 기간을 계산하는 기준 */
+        LocalDate today
 ) {
+    public ChatRequest(String message, Scope scope, UUID threadId) {
+        this(message, scope, threadId, null, null);
+    }
+
     /** id는 RMA·PATTERN에서만 필수. GENERAL은 보내도 쓰지 않음 */
     public record Scope(@NotNull ChatScopeType type, @Size(max = 64) String id, LocalDate from, LocalDate to) {
 
