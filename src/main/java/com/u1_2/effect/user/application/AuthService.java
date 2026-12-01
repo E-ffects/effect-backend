@@ -7,15 +7,12 @@ import com.u1_2.effect.config.jwt.TokenType;
 import com.u1_2.effect.global.exception.ApiException;
 import com.u1_2.effect.global.exception.AuthErrorCode;
 import com.u1_2.effect.user.domain.User;
-import com.u1_2.effect.user.domain.UserErrorCode;
 import com.u1_2.effect.user.domain.UserRepository;
 import com.u1_2.effect.user.presentation.dto.LoginRequest;
-import com.u1_2.effect.user.presentation.dto.SignupRequest;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,29 +27,6 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
-
-    @Transactional
-    public void signup(SignupRequest request) {
-        if (userRepository.existsByUsername(request.username())) {
-            throw new ApiException(UserErrorCode.DUPLICATE_USERNAME);
-        }
-        User user = User.create(
-                request.username(),
-                passwordEncoder.encode(request.password()),
-                request.name(),
-                request.role());
-        try {
-            userRepository.saveAndFlush(user);
-        } catch (DataIntegrityViolationException e) {
-            // 동시에 같은 아이디로 가입한 경우
-            throw new ApiException(UserErrorCode.DUPLICATE_USERNAME);
-        }
-        log.info("Signup: userId={}, role={}", user.getId(), user.getRole());
-    }
-
-    public boolean isUsernameAvailable(String username) {
-        return !userRepository.existsByUsername(username);
-    }
 
     public User getCurrentUser(Long userId) {
         // 토큰에서 확인한 사용자 번호로 최신 프로필 정보를 조회함
