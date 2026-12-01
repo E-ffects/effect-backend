@@ -102,7 +102,7 @@ public class RmaAnalysisRepository {
                 WHERE analysis_id = :analysisId AND analysis_state IN ('QUEUED', 'RUNNING')
                     AND next_poll_at <= CURRENT_TIMESTAMP
                 RETURNING analysis_id, rma_id,
-                    poll_started_at + (CASE WHEN mode = 'A' THEN 100 ELSE 40 END) * INTERVAL '1 second'
+                    poll_started_at + (CASE WHEN mode = 'A' THEN 100 ELSE 75 END) * INTERVAL '1 second'
                         <= CURRENT_TIMESTAMP AS timed_out,
                     next_poll_at AS claimed_until
                 """).param("analysisId", analysisId).param("lease", leaseSeconds).query(Pending.class).optional();
