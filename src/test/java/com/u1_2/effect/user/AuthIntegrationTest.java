@@ -14,6 +14,7 @@ import com.u1_2.effect.config.jwt.JwtProvider;
 import com.u1_2.effect.config.jwt.RefreshTokenCookie;
 import com.u1_2.effect.config.jwt.RefreshTokenRepository;
 import com.u1_2.effect.user.domain.Role;
+import com.u1_2.effect.user.domain.User;
 import com.u1_2.effect.user.domain.UserRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
@@ -23,6 +24,8 @@ import java.util.concurrent.TimeUnit;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -30,6 +33,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
@@ -40,12 +44,9 @@ import org.springframework.test.web.servlet.ResultActions;
 @Import(TestcontainersConfiguration.class)
 class AuthIntegrationTest {
 
-    private static final String SIGNUP_BODY = """
-            {"name":"홍길동","username":"hong","password":"Passw0rd!","role":"QUALITY"}
-            """;
-
     @Autowired MockMvc mockMvc;
     @Autowired UserRepository userRepository;
+    @Autowired PasswordEncoder passwordEncoder;
     @Autowired StringRedisTemplate redisTemplate;
     @Autowired JwtProvider jwtProvider;
     @Autowired JwtProperties jwtProperties;
@@ -80,30 +81,24 @@ class AuthIntegrationTest {
         }
     }
 
-    @Test
-    void 회원가입_후_로그인하면_토큰과_사용자_정보_그리고_Refresh_쿠키를_받는다() throws Exception {
-        signup().andExpect(status().isOk())
-                .andExpect(jsonPath("$.code").value("SUCCESS"))
-                .andExpect(jsonPath("$.message").value("등록이 완료되었습니다."));
+    @ParameterizedTest
+    @EnumSource(Role.class)
+    void 미리_등록한_계정은_로그인하면_토큰과_역할_그리고_Refresh_쿠키를_받는다(Role role) throws Exception {
+        var user = saveAccount(role);
 
         String body = login("hong", "Passw0rd!")
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.content.token").isNotEmpty())
                 .andExpect(jsonPath("$.content.user.name").value("홍길동"))
-                .andExpect(jsonPath("$.content.user.role").value("QUALITY"))
-                .andExpect(jsonPath("$.content.user.role_label").value("품질관리자"))
+                .andExpect(jsonPath("$.content.user.role").value(role.name()))
+                .andExpect(jsonPath("$.content.user.role_label").value(role.getLabel()))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, Matchers.allOf(
                         Matchers.startsWith("refresh_token="),
                         Matchers.containsString("Path=/api/auth"),
                         Matchers.containsString("HttpOnly"),
                         Matchers.containsString("SameSite=Strict"))))
                 .andReturn().getResponse().getContentAsString();
-
-        // 비밀번호는 해시로 저장
-        var user = userRepository.findByUsername("hong").orElseThrow();
-        assertThat(user.getPassword()).startsWith("$2").doesNotContain("Passw0rd!");
-        assertThat(user.getCreatedAt()).isNotNull();
 
         // Refresh Token은 Redis에 해시로, TTL과 함께 저장
         String stored = redisTemplate.opsForValue().get("refresh:" + user.getId());
@@ -112,40 +107,34 @@ class AuthIntegrationTest {
 
         // 발급된 Access Token으로 인증 통과
         String token = JsonPath.read(body, "$.content.token");
-        mockMvc.perform(get("/nothing").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+        mockMvc.perform(get("/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.role").value(role.name()));
+    }
+
+    @Test
+    void 회원가입과_아이디_중복_확인_API는_제공하지_않는다() throws Exception {
+        var signup = post("/api/auth/signup").contextPath("/api").contentType(MediaType.APPLICATION_JSON)
+                .content("""
+                        {"name":"가입요청","username":"new-user","password":"Passw0rd!","role":"QUALITY"}
+                        """);
+        var checkUsername = get("/api/auth/check-username").contextPath("/api").param("username", "new-user");
+
+        mockMvc.perform(signup).andExpect(status().isUnauthorized());
+        mockMvc.perform(checkUsername).andExpect(status().isUnauthorized());
+
+        var user = saveAccount(Role.QUALITY);
+        String authorization = "Bearer " + jwtProvider.createAccessToken(user.getId(), user.getRole());
+        mockMvc.perform(signup.header(HttpHeaders.AUTHORIZATION, authorization))
                 .andExpect(status().isNotFound());
-    }
-
-    @Test
-    void 아이디가_중복이면_409() throws Exception {
-        signup();
-        signup().andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("DUPLICATE_USERNAME"));
-    }
-
-    @Test
-    void 비밀번호_규칙을_어기면_400() throws Exception {
-        mockMvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON)
-                        .content("""
-                                {"name":"홍길동","username":"hong","password":"short","role":"QUALITY"}
-                                """))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
-    }
-
-    @Test
-    void 아이디_중복_확인() throws Exception {
-        mockMvc.perform(get("/auth/check-username").param("username", "hong")
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer not.a.jwt"))
-                .andExpect(jsonPath("$.content.available").value(true));
-        signup();
-        mockMvc.perform(get("/auth/check-username").param("username", "hong"))
-                .andExpect(jsonPath("$.content.available").value(false));
+        mockMvc.perform(checkUsername.header(HttpHeaders.AUTHORIZATION, authorization))
+                .andExpect(status().isNotFound());
+        assertThat(userRepository.findByUsername("new-user")).isEmpty();
     }
 
     @Test
     void 로그인한_사용자의_정보를_조회한다() throws Exception {
-        signup().andExpect(status().isOk());
+        saveAccount(Role.QUALITY);
         String body = login("hong", "Passw0rd!").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         String accessToken = JsonPath.read(body, "$.content.token");
@@ -178,7 +167,7 @@ class AuthIntegrationTest {
 
     @Test
     void 비밀번호가_틀리거나_아이디가_없으면_같은_401() throws Exception {
-        signup();
+        saveAccount(Role.QUALITY);
         login("hong", "Wrong0000!").andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_CREDENTIALS"));
         login("nobody", "Passw0rd!").andExpect(status().isUnauthorized())
@@ -209,7 +198,7 @@ class AuthIntegrationTest {
 
     @Test
     void 재발급하면_새_Access_Token과_새_Refresh_쿠키를_받고_이전_Refresh는_무효() throws Exception {
-        signup();
+        saveAccount(Role.QUALITY);
         String oldRefresh = refreshCookie(login("hong", "Passw0rd!"));
 
         ResultActions reissued = reissue(oldRefresh)
@@ -231,7 +220,7 @@ class AuthIntegrationTest {
 
     @Test
     void 만료된_Access_Token이_헤더에_있어도_재발급된다() throws Exception {
-        signup();
+        saveAccount(Role.QUALITY);
         String refresh = refreshCookie(login("hong", "Passw0rd!"));
 
         mockMvc.perform(post("/auth/reissue")
@@ -256,7 +245,7 @@ class AuthIntegrationTest {
 
     @Test
     void 로그아웃하면_Redis에서_삭제되고_쿠키가_만료되며_재발급할_수_없다() throws Exception {
-        signup();
+        saveAccount(Role.QUALITY);
         String refresh = refreshCookie(login("hong", "Passw0rd!"));
         Long userId = userRepository.findByUsername("hong").orElseThrow().getId();
 
@@ -280,7 +269,7 @@ class AuthIntegrationTest {
 
     @Test
     void 이전_Refresh로_로그아웃해도_새_세션은_유지된다() throws Exception {
-        signup();
+        saveAccount(Role.QUALITY);
         String oldRefresh = refreshCookie(login("hong", "Passw0rd!"));
         String newRefresh = refreshCookie(login("hong", "Passw0rd!"));
 
@@ -305,8 +294,9 @@ class AuthIntegrationTest {
         return new JwtProvider(expired).createAccessToken(1L, Role.CS);
     }
 
-    private ResultActions signup() throws Exception {
-        return mockMvc.perform(post("/auth/signup").contentType(MediaType.APPLICATION_JSON).content(SIGNUP_BODY));
+    private User saveAccount(Role role) {
+        // 운영에서 사전 발급한 계정과 같은 형태로 비밀번호 해시를 저장함
+        return userRepository.saveAndFlush(User.create("hong", passwordEncoder.encode("Passw0rd!"), "홍길동", role));
     }
 
     private ResultActions login(String username, String password) throws Exception {

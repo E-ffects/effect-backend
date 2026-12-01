@@ -41,10 +41,8 @@ public class SecurityConfig {
         var paths = PathPatternRequestMatcher.withDefaults();
         var publicAuthEndpoints = new OrRequestMatcher(
                 paths.matcher(HttpMethod.POST, "/auth/login"),
-                paths.matcher(HttpMethod.POST, "/auth/signup"),
                 paths.matcher(HttpMethod.POST, "/auth/reissue"),
-                paths.matcher(HttpMethod.POST, "/auth/logout"),
-                paths.matcher(HttpMethod.GET, "/auth/check-username"));
+                paths.matcher(HttpMethod.POST, "/auth/logout"));
 
         http
                 .csrf(AbstractHttpConfigurer::disable)

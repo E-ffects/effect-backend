@@ -57,7 +57,7 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock ./gradlew bootRun
 
 | 기능 | 경로 |
 | --- | --- |
-| 인증 | `/api/auth/signup`, `/login`, `/reissue`, `/logout`, `/check-username`, `/me` (모두 `/api/auth` 아래) |
+| 인증 | `POST /api/auth/login`, `POST /api/auth/reissue`, `POST /api/auth/logout`, `GET /api/auth/me` |
 | 대시보드 현황 요약 | `GET /api/dashboard/cs/summary`, `GET /api/dashboard/quality/summary` |
 | 접수 폼·상세 | `GET /api/meta`, `GET /api/rmas/{rmaId}` |
 | RMA 사례 목록·CSV 다운로드 | `GET /api/rmas`, `GET /api/rmas/export` |
@@ -81,6 +81,8 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock ./gradlew bootRun
 | AI 상태 | `GET /api/ai/health` |
 
 인증이 필요한 요청은 `Authorization: Bearer <access_token>`을 보냅니다. 일반 응답은 `{code, message, content}` 형식이고, 첨부 다운로드는 원본 파일 본문을 반환합니다. 승인 목록은 기본 L3 대기 목록이며 `level=L1_L2`와 `status=WAITING` 또는 `CONFIRMED`를 조합할 수 있습니다.
+
+로그인 계정은 운영 담당자가 `users` 테이블에 등록합니다. `username`, `name`, `created_at`, `updated_at`을 함께 입력하고, `password`에는 BCrypt 해시를 저장합니다. `role`은 `CS` 또는 `QUALITY`를 사용합니다.
 
 - RMA 상세에서는 QUALITY가 `TRIAGE_REVIEW` 상태의 `content.triage_proposal`에서 `severity`, `characteristic_symbol`, `analysis_level`, `rationale`, `provisional`을 읽습니다. QA 확인 이후에는 `content.triage`를 사용합니다.
 - 승인 목록의 각 항목에 `customer_name`과 `reported_part_no`가 들어갑니다.
