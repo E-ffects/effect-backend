@@ -109,7 +109,8 @@ class RecurrenceDecisionIntegrationTest {
         decide("RMA-REC", "NEW", null).andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.code").value("RECURRENCE_REASON_REQUIRED"));
         decide("RMA-REC", "NEW", "현장 확인 결과 대책 범위 밖 설비의 다른 불량").andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.decision").value("신규"));
+                .andExpect(jsonPath("$.content.decision").value("신규"))
+                .andExpect(jsonPath("$.content.reason").value("현장 확인 결과 대책 범위 밖 설비의 다른 불량"));
         // 바꾼 값을 다시 보내면 같은 판정으로 보고 기록을 늘리지 않음
         decide("RMA-REC", "신규", null).andExpect(status().isOk());
 

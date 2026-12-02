@@ -69,28 +69,41 @@ public class RecurrenceDecisionService {
 
         Snapshot analysis = analyses.findLatest(rmaId, true).orElse(null);
         AiRecurrenceCheck check = requireDecidable(analysis);
-        String reason = StringUtils.hasText(request.reason()) ? request.reason().strip() : null;
-        // AI 제안과 다른 결론이나 이미 확정한 값을 바꾸는 경우는 나중에 근거를 확인할 수 있게 사유를 받음
-        boolean changing = existing.isPresent();
-        if (reason == null && (changing || !decision.agreesWith(check.status()))) {
-            throw new ApiException(RecurrenceErrorCode.RECURRENCE_REASON_REQUIRED);
-        }
+        RecurrenceDecision previous = existing.map(Decision::decision).orElse(null);
+        String reason = requireReason(request.reason(), decision, check, previous);
 
         var reviewer = users.findByIdOrThrow(user.id(), AuthErrorCode.INVALID_TOKEN);
         OffsetDateTime now = OffsetDateTime.now(appClock);
         var row = new NewDecision(rmaId, decision, reviewer.getId(), reviewer.getName(), now, check.status(), reason);
-        boolean saved;
-        if (changing) {
-            decisions.change(row, existing.get().decision());
-            saved = true;
-        } else {
-            saved = decisions.insert(row);
-        }
-        if (saved) {
+        if (save(row, previous)) {
             reviewRecorder.record(rmaId, decision, check, analysis.adoptedCauseCode(), now);
         }
         var current = decisions.find(rmaId).orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
         return respond(rmaId, current);
+    }
+
+    /**
+     * AI 제안과 다른 결론이거나 이미 확정한 값을 바꾸는 경우는 나중에 근거를 확인할 수 있게 사유를 받음.
+     *
+     * @param previous 이미 확정한 값. 처음 확정이면 null
+     * @return 앞뒤 공백을 지운 사유. 사유가 필요 없고 비어 있으면 null
+     */
+    private String requireReason(String input, RecurrenceDecision decision, AiRecurrenceCheck check,
+                                 RecurrenceDecision previous) {
+        String reason = StringUtils.hasText(input) ? input.strip() : null;
+        if (reason == null && (previous != null || !decision.agreesWith(check.status()))) {
+            throw new ApiException(RecurrenceErrorCode.RECURRENCE_REASON_REQUIRED);
+        }
+        return reason;
+    }
+
+    /** @return 이번 요청으로 판정이 저장·변경됐으면 true. 동시에 들어온 최초 확정이 이미 저장됐으면 false */
+    private boolean save(NewDecision row, RecurrenceDecision previous) {
+        if (previous == null) {
+            return decisions.insert(row);
+        }
+        decisions.change(row, previous);
+        return true;
     }
 
     /** 원인이 승인·확인됐고 AI 재발 검토 결과가 있어야 확정할 수 있음 */
@@ -108,6 +121,6 @@ public class RecurrenceDecisionService {
 
     private RecurrenceDecisionResponse respond(String rmaId, Decision saved) {
         return new RecurrenceDecisionResponse(rmaId, saved.decision(), saved.decidedBy(),
-                KoreaTime.inSeoul(saved.decidedAt()));
+                KoreaTime.inSeoul(saved.decidedAt()), saved.reason());
     }
 }
