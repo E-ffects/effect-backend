@@ -1,6 +1,7 @@
 package com.u1_2.effect.config.ai;
 
 import com.u1_2.effect.config.ai.AiClient.CaseRefreshRequest;
+import com.u1_2.effect.global.logging.RequestId;
 import jakarta.annotation.PreDestroy;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,7 +40,7 @@ public class CaseSourceRefreshListener {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onChanged(CaseSourceChanged event) {
         if (queued.compareAndSet(false, true)) {
-            executor.execute(() -> refresh(event.reason()));
+            executor.execute(RequestId.carry(() -> refresh(event.reason())));
         }
     }
 
