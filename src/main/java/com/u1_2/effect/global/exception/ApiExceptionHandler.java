@@ -4,6 +4,7 @@ import com.u1_2.effect.global.dto.ResponseDto;
 import com.u1_2.effect.rma.domain.RmaErrorCode;
 import jakarta.validation.ConstraintViolationException;
 import java.io.IOException;
+import java.sql.SQLException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.NestedExceptionUtils;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -61,10 +62,13 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
         return toResponse(AuthErrorCode.ACCESS_DENIED);
     }
 
-    /** 중복 키·FK 위반 등 동시 요청이나 오래된 화면으로 생기는 충돌 */
+    /**
+     * 중복 키·FK 위반 등 동시 요청이나 오래된 화면으로 생기는 충돌.
+     * DB 오류 문구에는 행 값(고객명·연락처 등)이 들어갈 수 있어 SQLState와 제약 이름만 남김
+     */
     @ExceptionHandler(DataIntegrityViolationException.class)
     public ResponseEntity<ResponseDto<Void>> handleDataIntegrity(DataIntegrityViolationException e) {
-        log.warn("Data integrity violation: {}", NestedExceptionUtils.getMostSpecificCause(e).getMessage());
+        log.warn("Data integrity violation: sqlState={}, constraint={}", sqlState(e), constraintName(e));
         return toResponse(CommonErrorCode.CONFLICT);
     }
 
@@ -142,6 +146,24 @@ public class ApiExceptionHandler extends ResponseEntityExceptionHandler {
             }
         }
         return false;
+    }
+
+    private static String sqlState(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof SQLException sql && sql.getSQLState() != null) {
+                return sql.getSQLState();
+            }
+        }
+        return "unknown";
+    }
+
+    private static String constraintName(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof org.hibernate.exception.ConstraintViolationException cve && cve.getConstraintName() != null) {
+                return cve.getConstraintName();
+            }
+        }
+        return "unknown";
     }
 
     private ResponseEntity<Object> body(ErrorCode errorCode, HttpHeaders headers) {
