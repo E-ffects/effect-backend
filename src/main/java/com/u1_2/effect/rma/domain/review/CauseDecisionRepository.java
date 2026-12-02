@@ -29,12 +29,13 @@ public class CauseDecisionRepository {
         // 승인·확인과 사례 갱신 예약을 같이 저장해 커밋 직후 서버가 재시작해도 작업이 남음
         jdbcClient.sql("""
                 INSERT INTO app.cause_decision (rma_id, analysis_id, approval_status, analysis_level,
-                    candidates_json, comment, decided_by, decided_at, refresh_status, next_refresh_at)
-                VALUES (:rmaId, :analysisId, :status, :level, CAST(:candidates AS jsonb), :comment, :editor, :decidedAt,
+                    candidates_json, comment, decided_by, decided_at, kept_default, refresh_status, next_refresh_at)
+                VALUES (:rmaId, :analysisId, :status, :level, CAST(:candidates AS jsonb), :comment, :editor, :decidedAt, :keptDefault,
                     CASE WHEN :refresh THEN 'PENDING' END, CASE WHEN :refresh THEN CURRENT_TIMESTAMP END)
                 ON CONFLICT (analysis_id) DO UPDATE SET approval_status = EXCLUDED.approval_status,
                     analysis_level = EXCLUDED.analysis_level, candidates_json = EXCLUDED.candidates_json,
                     comment = EXCLUDED.comment, decided_by = EXCLUDED.decided_by, decided_at = EXCLUDED.decided_at,
+                    kept_default = EXCLUDED.kept_default,
                     refresh_status = EXCLUDED.refresh_status, next_refresh_at = EXCLUDED.next_refresh_at
                 """).paramSource(row).update();
     }
@@ -71,7 +72,8 @@ public class CauseDecisionRepository {
     }
 
     public record Decision(String rmaId, String analysisId, String status, String level, String candidates,
-                           String comment, String editor, OffsetDateTime decidedAt, boolean refresh) {
+                           String comment, String editor, OffsetDateTime decidedAt, Boolean keptDefault,
+                           boolean refresh) {
     }
 
     public record Refresh(String analysisId, String rmaId, String decision, OffsetDateTime decidedAt, int attempts,
