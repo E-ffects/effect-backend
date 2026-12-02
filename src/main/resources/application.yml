@@ -62,6 +62,11 @@ app:
     # pcb.service_action.policy_version. 적재한 PCB 데이터 버전에 맞춤 (v5: B2B-QA-2025, v6: B2B-QA-2026)
     policy-version: ${APP_SERVICE_ACTION_POLICY_VERSION:B2B-QA-2026}
 
+logging:
+  pattern:
+    # 텍스트 로그에 요청 ID 표시 (운영은 JSON 로그의 request_id 필드)
+    correlation: "[%X{request_id:-}] "
+
 server:
   port: 8000
   servlet:

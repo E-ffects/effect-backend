@@ -3,6 +3,7 @@ package com.u1_2.effect.config.ai;
 import com.u1_2.effect.config.jwt.JwtProvider;
 import com.u1_2.effect.global.exception.ApiException;
 import com.u1_2.effect.global.exception.CommonErrorCode;
+import com.u1_2.effect.global.logging.RequestId;
 import com.u1_2.effect.rma.domain.RmaErrorCode;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -183,6 +184,10 @@ public class HttpAiClient implements AiClient {
         var builder = HttpRequest.newBuilder(uri).timeout(timeout)
                 .header("Accept", "application/json")
                 .header("Authorization", "Bearer " + jwtProvider.createServiceAccessToken());
+        String requestId = RequestId.current();
+        if (requestId != null) {
+            builder.header(RequestId.HEADER, requestId);   // AI 로그에서도 같은 요청 ID로 찾게 함
+        }
         if (payload != null) {
             builder.header("Content-Type", "application/json")
                     .POST(HttpRequest.BodyPublishers.ofByteArray(jsonMapper.writeValueAsBytes(payload)));
