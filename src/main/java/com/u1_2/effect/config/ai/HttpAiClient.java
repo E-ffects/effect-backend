@@ -66,7 +66,12 @@ public class HttpAiClient implements AiClient {
             boolean available = response.status() == 200 && "ok".equalsIgnoreCase(status)
                     && "ok".equalsIgnoreCase(db);
             String provider = "off".equals(llm) ? "rules" : null;
-            return new Health(available, provider, status, db, llm);
+            String ragStore = body.path("rag_store").asString("unknown");
+            JsonNode masking = body.path("masking");
+            String maskingState = masking.isObject()
+                    ? masking.path("mode").asString("unknown") + "/" + masking.path("ner").asString("unknown")
+                    : "unknown";
+            return new Health(available, provider, status, db, llm, ragStore, maskingState);
         } catch (AiUnavailableException exception) {
             return new Health(false, null, "unavailable", "unknown", "unknown");
         }

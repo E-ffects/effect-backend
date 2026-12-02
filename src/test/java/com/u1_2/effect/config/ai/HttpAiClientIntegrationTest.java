@@ -145,6 +145,25 @@ class HttpAiClientIntegrationTest {
     }
 
     @Test
+    void 상태_조회는_RAG_저장소와_마스킹_상태를_전달하고_없으면_unknown으로_둔다() throws Exception {
+        var request = get("/api/ai/health").contextPath("/api")
+                .header("Authorization", "Bearer " + jwt.createAccessToken(7L, Role.QUALITY));
+        responder = call -> new Reply(200, """
+                {"status":"ok","db":"ok","llm":"ok","rag_store":"pgvector","masking":{"mode":"on","ner":"loaded"}}
+                """);
+        mvc.perform(request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.rag_store").value("pgvector"))
+                .andExpect(jsonPath("$.content.masking").value("on/loaded"));
+
+        responder = call -> new Reply(200, """
+                {"status":"ok","db":"ok","llm":"ok"}
+                """);
+        mvc.perform(request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.rag_store").value("unknown"))
+                .andExpect(jsonPath("$.content.masking").value("unknown"));
+    }
+
+    @Test
     void 상태_조회는_인증을_요구하고_LLM_꺼짐과_DB_장애를_구분한다() throws Exception {
         mvc.perform(get("/api/ai/health").contextPath("/api")).andExpect(status().isUnauthorized());
         var request = get("/api/ai/health").contextPath("/api")
