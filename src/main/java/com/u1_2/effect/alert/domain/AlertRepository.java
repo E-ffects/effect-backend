@@ -1,5 +1,6 @@
 package com.u1_2.effect.alert.domain;
 
+import com.u1_2.effect.global.time.DataCutoff;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -14,8 +15,8 @@ public class AlertRepository {
     private static final String VISIBLE = """
             FROM app.alert a
             LEFT JOIN app.alert_user_state s ON s.alert_id = a.id AND s.user_id = :userId
-            WHERE s.deleted_at IS NULL
-            """;
+            WHERE s.deleted_at IS NULL AND %s
+            """.formatted(DataCutoff.known("a.created_at"));
 
     private static final String ITEM = """
             SELECT a.id, a.type, a.rma_id, a.corrective_action_id, a.pattern_id, a.target_label, a.reason, a.check_items,
@@ -23,6 +24,7 @@ public class AlertRepository {
             """ + VISIBLE;
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public List<Item> list(long userId, String type, boolean starred, Long afterId, int limit) {
         // 커서 이후 조회는 오래된 신규 ID부터 읽고, 일반 목록은 미확인과 최근 알림을 우선함
@@ -48,7 +50,8 @@ public class AlertRepository {
     }
 
     public long maxId() {
-        return jdbcClient.sql("SELECT coalesce(max(id), 0) FROM app.alert").query(Long.class).single();
+        return jdbcClient.sql("SELECT coalesce(max(id), 0) FROM app.alert WHERE " + DataCutoff.known("created_at"))
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Long.class).single();
     }
 
     public int apply(long userId, List<Long> ids, Change change) {
@@ -77,7 +80,8 @@ public class AlertRepository {
     }
 
     private JdbcClient.StatementSpec forUser(String sql, long userId) {
-        return jdbcClient.sql(sql).param("userId", userId);
+        // 이전 기준일(2026-12-31) 설정에서 미래 날짜로 만들어진 알림은 그날이 올 때까지 숨김
+        return jdbcClient.sql(sql).param("userId", userId).param(DataCutoff.PARAM, dataCutoff.endOfToday());
     }
 
     public enum Change { READ, DELETE, STAR, UNSTAR }

@@ -1,5 +1,6 @@
 package com.u1_2.effect.recurrence;
 
+import static org.hamcrest.Matchers.contains;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -14,6 +15,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
@@ -33,6 +35,7 @@ class RecurrenceIntegrationTest {
 
     @Autowired MockMvc mvc;
     @Autowired JwtProvider jwt;
+    @Autowired JdbcClient jdbc;
 
     @Test
     void 조사별_대책은_최신_판정으로_확정_재발_접수를_중복없이_센다() throws Exception {
@@ -111,6 +114,31 @@ class RecurrenceIntegrationTest {
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.code").value("CORRECTIVE_ACTION_NOT_FOUND"));
         mvc.perform(quality(REVIEWS).param("size", "101"))
                 .andExpect(status().isBadRequest()).andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+    }
+
+    @Test
+    void 오늘_이후_선정된_대책과_내려진_판정은_목록에서_빼고_미래_시행일은_시행_전으로_본다() throws Exception {
+        // 테스트 시계는 2025-12-31 09:00. 데이터셋의 미래 기록을 흉내 냄
+        jdbc.sql("""
+                INSERT INTO pcb.corrective_action VALUES
+                    ('CA-FUTURE', 'INV-A', 'OCCURRENCE', 'PROCESS_CONTROL', '아직 선정 전', 'QA', 'C-1',
+                     '2026-01-03T10:00:00+09:00', '2026-01-10T10:00:00+09:00', NULL, 'PLANNED')
+                """).update();
+        jdbc.sql("UPDATE pcb.corrective_action SET implemented_at = '2026-01-02T10:00:00+09:00' WHERE corrective_action_id = 'CA-01'")
+                .update();
+        jdbc.sql("""
+                INSERT INTO pcb.recurrence_review VALUES
+                    ('REV-FUTURE', 'I-BEFORE', 'CA-01', 1, 1, 1, 'NOT_RECURRENCE', '2026-01-04T10:00:00+09:00')
+                """).update();
+
+        mvc.perform(quality(ACTIONS).param("investigation_id", "INV-A"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.items[?(@.corrective_action_id == 'CA-FUTURE')]").isEmpty())
+                .andExpect(jsonPath("$.content.items[?(@.corrective_action_id == 'CA-01')].implemented_at").value(contains(nullValue())));
+        mvc.perform(quality(ACTIONS + "/CA-FUTURE/trend")).andExpect(status().isNotFound());
+        mvc.perform(quality(REVIEWS).param("corrective_action_id", "CA-01"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.items[?(@.review_id == 'REV-FUTURE')]").isEmpty());
     }
 
     private MockHttpServletRequestBuilder quality(String path) {

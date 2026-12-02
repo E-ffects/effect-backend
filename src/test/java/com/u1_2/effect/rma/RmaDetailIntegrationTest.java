@@ -274,6 +274,38 @@ class RmaDetailIntegrationTest {
                 .andExpect(jsonPath("$.code").value("RMA_NOT_FOUND"));
     }
 
+    @Test
+    void 오늘_이후_날짜의_접수는_아직_없는_접수로_보고_목록과_상세와_분석에서_뺀다() throws Exception {
+        // 테스트 시계는 2025-12-31 09:00. 같은 날 늦은 접수는 보이고, 다음 날 접수(데이터셋의 미래 기록)는 숨김
+        jdbcClient.sql("""
+                INSERT INTO pcb.rma_claim
+                SELECT 'RMA-FUTURE', customer_id, '2026-01-02T10:00:00+09:00', occurred_at, raw_text, reported_part_no,
+                       reported_lot_no, reported_date_code, detection_stage, cs_status, qa_status
+                FROM pcb.rma_claim WHERE rma_id = 'RMA-08927'
+                """).update();
+        jdbcClient.sql("""
+                INSERT INTO pcb.rma_claim
+                SELECT 'RMA-TONIGHT', customer_id, '2025-12-31T23:30:00+09:00', occurred_at, raw_text, reported_part_no,
+                       reported_lot_no, reported_date_code, detection_stage, cs_status, qa_status
+                FROM pcb.rma_claim WHERE rma_id = 'RMA-08927'
+                """).update();
+
+        detail("RMA-FUTURE", Role.QUALITY).andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("RMA_NOT_FOUND"));
+        detail("RMA-TONIGHT", Role.QUALITY).andExpect(status().isOk());
+        mockMvc.perform(get("/api/rmas/{rmaId}/analysis", "RMA-FUTURE").contextPath("/api")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY)))
+                .andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/rmas").contextPath("/api").param("q", "RMA-").param("size", "100")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.items[?(@.rma_id == 'RMA-FUTURE')]").isEmpty())
+                .andExpect(jsonPath("$.content.items[?(@.rma_id == 'RMA-TONIGHT')]").isNotEmpty());
+        mockMvc.perform(get("/api/rmas").contextPath("/api").param("open", "RMA-FUTURE")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.open_exists").value(false));
+    }
+
     private ResultActions decide(String rmaId, String decision, Role role) throws Exception {
         return mockMvc.perform(post("/api/rmas/{rmaId}/recurrence", rmaId).contextPath("/api")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, role))

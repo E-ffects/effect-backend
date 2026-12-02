@@ -1,5 +1,6 @@
 package com.u1_2.effect.recurrence.domain;
 
+import com.u1_2.effect.global.time.DataCutoff;
 import com.u1_2.effect.global.time.KoreaTime;
 import java.time.OffsetDateTime;
 import java.util.Optional;
@@ -11,22 +12,28 @@ import org.springframework.stereotype.Repository;
 @RequiredArgsConstructor
 public class CorrectiveActionRepository {
 
+    // 오늘 이후 선정된(데이터셋의 미래) 대책은 없는 것으로, 시행일이 오늘 이후면 아직 시행 전으로 봄 (DataCutoff)
     private static final String DETAILS = """
             SELECT corrective_action_id, investigation_id, action_role, action_category, description,
                    owner_dept, cause_code, escape_code, selected_at::timestamptz AS selected_at,
-                   due_at::timestamptz AS due_at, implemented_at::timestamptz AS implemented_at,
+                   due_at::timestamptz AS due_at,
+                   %s AS implemented_at,
                    verification_status, scope_json AS scope
-            FROM pcb.corrective_action WHERE corrective_action_id = :actionId
-            """;
+            FROM pcb.corrective_action
+            WHERE corrective_action_id = :actionId AND %s
+            """.formatted(DataCutoff.knownOrNull("implemented_at"), DataCutoff.known("selected_at"));
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public Optional<Detail> find(String actionId) {
-        return jdbcClient.sql(DETAILS).param("actionId", actionId).query(Detail.class).optional();
+        return jdbcClient.sql(DETAILS).param("actionId", actionId).param(DataCutoff.PARAM, dataCutoff.endOfToday())
+                .query(Detail.class).optional();
     }
 
     public Optional<Detail> lock(String actionId) {
-        return jdbcClient.sql(DETAILS + " FOR UPDATE").param("actionId", actionId).query(Detail.class).optional();
+        return jdbcClient.sql(DETAILS + " FOR UPDATE").param("actionId", actionId)
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Detail.class).optional();
     }
 
     public boolean investigationExists(String id) {

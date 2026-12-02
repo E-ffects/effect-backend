@@ -1,5 +1,6 @@
 package com.u1_2.effect.rma.domain;
 
+import com.u1_2.effect.global.time.DataCutoff;
 import com.u1_2.effect.global.time.KoreaTime;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -71,7 +72,8 @@ public class RmaListRepository {
             ), filtered AS (
                 SELECT *
                 FROM claims
-                WHERE (CAST(:q AS text) IS NULL OR position(lower(:q) IN
+                WHERE %s
+                  AND (CAST(:q AS text) IS NULL OR position(lower(:q) IN
                        lower(concat_ws(' ', rma_id, customer_name, reported_part_no, major_name, minor_name))) > 0)
                   AND (CAST(:product AS text) IS NULL OR reported_part_no = :product)
                   AND (CAST(:defectType AS text) IS NULL OR major_name = :defectType)
@@ -84,9 +86,11 @@ public class RmaListRepository {
                   AND (CAST(:overDays AS integer) IS NULL OR (cs_status <> 'CLOSED' AND
                        CAST(:today AS date) - (opened_at AT TIME ZONE 'Asia/Seoul')::date >= :overDays))
             )
-            """.formatted(RmaHistoryOrder.SYMPTOM, RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS);
+            """.formatted(RmaHistoryOrder.SYMPTOM, RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS,
+                    DataCutoff.known("opened_at"));
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public Result search(Filter filter, LocalDate today, List<Sort> sort, int page, int size, String open) {
         var rows = filteredClaims("""
@@ -98,14 +102,15 @@ public class RmaListRepository {
                 ), selected AS (
                     SELECT total, COALESCE((open_position - 1) / :size + 1, :page) AS page,
                            open_position IS NOT NULL AS open_found,
-                           EXISTS(SELECT 1 FROM pcb.rma_claim WHERE rma_id = :open) AS open_exists
+                           EXISTS(SELECT 1 FROM pcb.rma_claim
+                                  WHERE rma_id = :open AND %s) AS open_exists
                     FROM summary
                 )
                 SELECT r.*, s.total, s.page, s.open_found, s.open_exists
                 FROM selected s LEFT JOIN ranked r
                     ON r.position > (s.page - 1) * :size AND r.position <= s.page * :size
                 ORDER BY r.position
-                """.formatted(orderBy(sort)), filter, today)
+                """.formatted(orderBy(sort), DataCutoff.known("opened_at")), filter, today)
                 .param("open", open).param("page", page).param("size", size)
                 .query((row, index) -> new PageRow(row.getString("rma_id") == null ? null : readClaim(row),
                         row.getLong("total"), row.getLong("page"), row.getBoolean("open_found"),
@@ -128,7 +133,7 @@ public class RmaListRepository {
                 .param("classification", filter.classification()).param("status", filter.status())
                 .param("severity", filter.severity()).param("recurrence", filter.recurrence())
                 .param("from", filter.from()).param("to", filter.to()).param("overDays", filter.overDays())
-                .param("today", today);
+                .param("today", today).param(DataCutoff.PARAM, dataCutoff.endOfToday());
     }
 
     private String orderBy(List<Sort> sort) {
