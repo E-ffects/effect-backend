@@ -26,6 +26,6 @@ public class RecurrenceDecisionController {
     public ResponseEntity<ResponseDto<RecurrenceDecisionResponse>> decide(
             @PathVariable String rmaId, @Valid @RequestBody DecideRecurrenceRequest request, @CurrentUser AuthUser user
     ) {
-        return ResponseEntity.ok(ResponseDto.ofSuccess(service.decide(rmaId, request.decision(), user)));
+        return ResponseEntity.ok(ResponseDto.ofSuccess(service.decide(rmaId, request, user)));
     }
 }
