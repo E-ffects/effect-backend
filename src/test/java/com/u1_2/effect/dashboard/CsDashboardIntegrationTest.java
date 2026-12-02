@@ -57,12 +57,14 @@ class CsDashboardIntegrationTest {
                 .andExpect(jsonPath("$.content.kpis.pending_count").value(3))
                 .andExpect(jsonPath("$.content.kpis.closed_count").value(1))
                 .andExpect(jsonPath("$.content.kpis.estimated_loss_krw").value(1500));
+        // 오늘(2025-12-31) 이후 기간은 아직 일어나지 않은 기록이라 기간 집계가 0이고, 처리 중은 현재 기준 그대로임
         mvc.perform(request(Role.CS).param("from", "2026-01-01").param("to", "2026-01-01"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.period.to").value("2026-01-01"))
                 .andExpect(jsonPath("$.content.kpis.received_count").value(0))
                 .andExpect(jsonPath("$.content.kpis.pending_count").value(3))
-                .andExpect(jsonPath("$.content.kpis.closed_count").value(1))
-                .andExpect(jsonPath("$.content.kpis.estimated_loss_krw").value(750));
+                .andExpect(jsonPath("$.content.kpis.closed_count").value(0))
+                .andExpect(jsonPath("$.content.kpis.estimated_loss_krw").value(0));
         mvc.perform(request(Role.CS).param("to", "2025-11-30"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.period.from").value("2025-11-01"))
