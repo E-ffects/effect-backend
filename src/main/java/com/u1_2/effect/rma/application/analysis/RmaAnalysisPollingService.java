@@ -107,7 +107,8 @@ public class RmaAnalysisPollingService {
 
         boolean saved = save(new Update(pending.analysisId(), state, asOf == null ? null : OffsetDateTime.parse(asOf),
                 json(response.get("progress")), hasResult ? json(response.get("result")) : null,
-                completed ? json(response.get("trace")) : null, json(response.get("warnings")), error,
+                completed ? json(response.get("trace")) : null, json(response.get("warnings")),
+                completed ? json(response.get("model_versions")) : null, error,
                 completed ? response.path("langsmith_run_id").asString(null) : null, completed ? now : null, now,
                 pending.claimedUntil()));
 
@@ -136,7 +137,7 @@ public class RmaAnalysisPollingService {
 
     private void fail(Pending pending, String code, String detail) {
         OffsetDateTime now = OffsetDateTime.now(appClock);
-        save(new Update(pending.analysisId(), "FAILED", null, null, null, null, null,
+        save(new Update(pending.analysisId(), "FAILED", null, null, null, null, null, null,
                 error(code, detail), null, now, now, pending.claimedUntil()));
     }
 

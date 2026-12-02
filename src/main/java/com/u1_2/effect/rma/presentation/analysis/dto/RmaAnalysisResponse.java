@@ -8,7 +8,9 @@ public record RmaAnalysisResponse(
         String rmaId, String analysisId, String analysisState, OffsetDateTime asOf, String mode,
         JsonNode progress, JsonNode result,
         @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode trace,
-        JsonNode warnings, JsonNode error, OffsetDateTime updatedAt,
+        JsonNode warnings,
+        @JsonInclude(JsonInclude.Include.NON_NULL) JsonNode modelVersions,
+        JsonNode error, OffsetDateTime updatedAt,
         @JsonInclude(JsonInclude.Include.NON_NULL) String langsmithRunId,
         @JsonInclude(JsonInclude.Include.NON_NULL) CauseDecision causeDecision
 ) {

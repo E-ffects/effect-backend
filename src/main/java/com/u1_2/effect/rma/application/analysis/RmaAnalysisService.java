@@ -36,6 +36,7 @@ public class RmaAnalysisService {
         JsonNode error = state.equals("FAILED") ? read(snapshot.error()) : null;
         JsonNode warnings = quality ? read(snapshot.warnings()) : null;
         JsonNode trace = quality ? read(snapshot.trace()) : null;
+        JsonNode modelVersions = quality ? read(snapshot.modelVersions()) : null;
         String analysisId = snapshot.analysisId();
 
         if (!quality) {
@@ -60,8 +61,8 @@ public class RmaAnalysisService {
                 : new CauseDecision(snapshot.approvalStatus(), snapshot.adoptedCauseCode());
         return new RmaAnalysisResponse(rmaId, analysisId, state, KoreaTime.inSeoul(snapshot.asOf()), snapshot.mode(),
                 progress, result, quality && trace == null ? jsonMapper.nullNode() : trace,
-                warnings == null ? jsonMapper.createArrayNode() : warnings, error, KoreaTime.inSeoul(snapshot.updatedAt()),
-                quality ? snapshot.langsmithRunId() : null, decision);
+                warnings == null ? jsonMapper.createArrayNode() : warnings, modelVersions, error,
+                KoreaTime.inSeoul(snapshot.updatedAt()), quality ? snapshot.langsmithRunId() : null, decision);
     }
 
     private ObjectNode customerResult(JsonNode result) {

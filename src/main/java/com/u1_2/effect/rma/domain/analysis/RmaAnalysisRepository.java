@@ -70,6 +70,7 @@ public class RmaAnalysisRepository {
                 SELECT c.rma_id, a.analysis_id, a.analysis_state, a.as_of, a.mode,
                        a.progress_json::text AS progress, a.result_json::text AS result,
                        a.trace_json::text AS trace, a.warnings_json::text AS warnings,
+                       a.model_versions_json::text AS model_versions,
                        a.error_json::text AS error, a.langsmith_run_id,
                        COALESCE(a.updated_at, a.completed_at, a.created_at) AS updated_at,
                        d.approval_status,
@@ -124,6 +125,7 @@ public class RmaAnalysisRepository {
                     progress_json = COALESCE(CAST(:progress AS jsonb), progress_json),
                     result_json = CAST(:result AS jsonb), trace_json = CAST(:trace AS jsonb),
                     warnings_json = COALESCE(CAST(:warnings AS jsonb), warnings_json),
+                    model_versions_json = COALESCE(CAST(:modelVersions AS jsonb), model_versions_json),
                     error_json = CAST(:error AS jsonb), langsmith_run_id = :langsmithRunId,
                     completed_at = :completedAt, updated_at = :updatedAt,
                     next_poll_at = clock_timestamp() + poll_interval_ms * INTERVAL '1 millisecond'
@@ -169,8 +171,9 @@ public class RmaAnalysisRepository {
     }
 
     public record Snapshot(String rmaId, String analysisId, String analysisState, OffsetDateTime asOf, String mode,
-                           String progress, String result, String trace, String warnings, String error,
-                           String langsmithRunId, OffsetDateTime updatedAt, String approvalStatus, String adoptedCauseCode) {
+                           String progress, String result, String trace, String warnings, String modelVersions,
+                           String error, String langsmithRunId, OffsetDateTime updatedAt, String approvalStatus,
+                           String adoptedCauseCode) {
     }
 
     public record Pending(String analysisId, String rmaId, boolean timedOut, OffsetDateTime claimedUntil) {
@@ -184,7 +187,7 @@ public class RmaAnalysisRepository {
     }
 
     public record Update(String analysisId, String state, OffsetDateTime asOf, String progress, String result,
-                         String trace, String warnings, String error, String langsmithRunId,
+                         String trace, String warnings, String modelVersions, String error, String langsmithRunId,
                          OffsetDateTime completedAt, OffsetDateTime updatedAt, OffsetDateTime claimedUntil) {
     }
 }
