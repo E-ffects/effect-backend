@@ -16,7 +16,11 @@ import lombok.Getter;
 import java.io.IOException;
 import lombok.RequiredArgsConstructor;
 import org.apache.catalina.connector.ClientAbortException;
+import java.sql.SQLException;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -37,6 +41,7 @@ import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.multipart.MultipartException;
 import org.springframework.web.multipart.MultipartFile;
 
+@ExtendWith(OutputCaptureExtension.class)
 @WebMvcTest(controllers = ApiExceptionHandlerTest.TestController.class)
 @AutoConfigureMockMvc(addFilters = false)
 @Import(ApiExceptionHandlerTest.TestController.class)
@@ -156,6 +161,15 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void 데이터_무결성_위반_로그에는_행_값이_남지_않는다(CapturedOutput output) throws Exception {
+        mockMvc.perform(get("/test/conflict-detail"))
+                .andExpect(status().isConflict());
+
+        assertThat(output).contains("sqlState=23505", "constraint=uk_customer_email");
+        assertThat(output).doesNotContain("hong@example.com", "Failing row contains");
+    }
+
+    @Test
     void 메서드_보안_거부는_403_ACCESS_DENIED() throws Exception {
         mockMvc.perform(get("/test/denied"))
                 .andExpect(status().isForbidden())
@@ -212,6 +226,17 @@ class ApiExceptionHandlerTest {
         @GetMapping("/test/conflict")
         void conflict() {
             throw new DataIntegrityViolationException("duplicate key value violates unique constraint");
+        }
+
+        @GetMapping("/test/conflict-detail")
+        void conflictDetail() {
+            var sql = new SQLException(
+                    "ERROR: duplicate key value violates unique constraint \"uk_customer_email\"\n"
+                            + "  Detail: Key (email)=(hong@example.com) already exists. Failing row contains (1, 홍길동).",
+                    "23505");
+            var hibernate = new org.hibernate.exception.ConstraintViolationException(
+                    "could not execute statement", sql, "insert into customer ...", "uk_customer_email");
+            throw new DataIntegrityViolationException("could not execute statement; " + sql.getMessage(), hibernate);
         }
 
         @GetMapping("/test/denied")

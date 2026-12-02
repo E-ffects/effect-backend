@@ -11,6 +11,12 @@ spring:
     property-naming-strategy: SNAKE_CASE
     time-zone: Asia/Seoul
 
+  # DB 오류 문구에서 Detail(행 값)을 빼서 로그·예외 메시지에 고객 정보가 남지 않게 함
+  datasource:
+    hikari:
+      data-source-properties:
+        logServerErrorDetail: false
+
   jpa:
     open-in-view: false
     properties:
