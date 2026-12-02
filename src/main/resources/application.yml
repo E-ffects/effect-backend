@@ -14,6 +14,8 @@ spring:
   # DB 오류 문구에서 Detail(행 값)을 빼서 로그·예외 메시지에 고객 정보가 남지 않게 함
   datasource:
     hikari:
+      # 커넥션을 이 시간 넘게 반납하지 않으면 가져간 위치(스택)를 WARN으로 남김. 끊지는 않음 (0이면 끔)
+      leak-detection-threshold: ${DB_LEAK_DETECTION_MS:15000}
       data-source-properties:
         logServerErrorDetail: false
 
