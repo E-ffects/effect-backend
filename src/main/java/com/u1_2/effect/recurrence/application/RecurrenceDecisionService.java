@@ -30,7 +30,14 @@ import org.springframework.util.StringUtils;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * 재발 여부 최초 확정. 흐름은 확정 가능 여부 확인 → 판정 저장 → recurrence_review 기록 순서이고 한 트랜잭션으로 묶임.
+ * 재발 여부 확정과 변경. 흐름은 확정 가능 여부 확인 → 사유 확인 → 판정 저장 → recurrence_review 기록 순서이고
+ * 한 트랜잭션으로 묶임.
+ *
+ * <ul>
+ *   <li>같은 값을 다시 보내면 저장된 판정을 그대로 돌려줌 (화면 재시도 대비)</li>
+ *   <li>다른 값을 보내면 변경으로 받음. 변경은 항상 사유가 필요하고, recurrence_review에는 덮어쓰지 않고 새 행을 추가함.
+ *       AI와 대시보드는 (품목, 대책)별 가장 늦은 행만 보므로 신규로 바꾸면 NOT_RECURRENCE가 최신 판정이 됨</li>
+ * </ul>
  */
 @Service
 @RequiredArgsConstructor
@@ -52,32 +59,51 @@ public class RecurrenceDecisionService {
     public RecurrenceDecisionResponse decide(String rmaId, DecideRecurrenceRequest request, AuthUser user) {
         RoleAccess.require(user.role(), Role.QUALITY);
         RecurrenceDecision decision = request.decision();
-        // 원인 판정과 같은 접수 잠금을 써서 확인한 원인 판정이 저장 전에 바뀌지 않게 함
+        // 원인 판정과 같은 접수 잠금을 써서 확인한 원인 판정이 저장 전에 바뀌지 않게 하고, 동시 변경을 한 줄로 세움
         claims.requireForUpdate(rmaId);
 
-        // 같은 값의 재요청은 원래 판정자·시간을 돌려주고 다른 값은 거절함 (화면 재시도 대비)
         var existing = decisions.find(rmaId);
-        if (existing.isPresent()) {
-            return respond(rmaId, existing.get(), decision);
+        if (existing.isPresent() && existing.get().decision() == decision) {
+            return respond(rmaId, existing.get());
         }
 
         Snapshot analysis = analyses.findLatest(rmaId, true).orElse(null);
         AiRecurrenceCheck check = requireDecidable(analysis);
-        String reason = StringUtils.hasText(request.reason()) ? request.reason().strip() : null;
-        // AI 제안과 다른 결론은 나중에 근거를 확인할 수 있게 사유를 받음
-        if (!decision.agreesWith(check.status()) && reason == null) {
-            throw new ApiException(RecurrenceErrorCode.RECURRENCE_REASON_REQUIRED);
-        }
+        RecurrenceDecision previous = existing.map(Decision::decision).orElse(null);
+        String reason = requireReason(request.reason(), decision, check, previous);
 
         var reviewer = users.findByIdOrThrow(user.id(), AuthErrorCode.INVALID_TOKEN);
         OffsetDateTime now = OffsetDateTime.now(appClock);
-        boolean inserted = decisions.insert(new NewDecision(rmaId, decision, reviewer.getId(), reviewer.getName(), now,
-                check.status(), reason));
-        if (inserted) {
+        var row = new NewDecision(rmaId, decision, reviewer.getId(), reviewer.getName(), now, check.status(), reason);
+        if (save(row, previous)) {
             reviewRecorder.record(rmaId, decision, check, analysis.adoptedCauseCode(), now);
         }
-        var saved = decisions.find(rmaId).orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
-        return respond(rmaId, saved, decision);
+        var current = decisions.find(rmaId).orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
+        return respond(rmaId, current);
+    }
+
+    /**
+     * AI 제안과 다른 결론이거나 이미 확정한 값을 바꾸는 경우는 나중에 근거를 확인할 수 있게 사유를 받음.
+     *
+     * @param previous 이미 확정한 값. 처음 확정이면 null
+     * @return 앞뒤 공백을 지운 사유. 사유가 필요 없고 비어 있으면 null
+     */
+    private String requireReason(String input, RecurrenceDecision decision, AiRecurrenceCheck check,
+                                 RecurrenceDecision previous) {
+        String reason = StringUtils.hasText(input) ? input.strip() : null;
+        if (reason == null && (previous != null || !decision.agreesWith(check.status()))) {
+            throw new ApiException(RecurrenceErrorCode.RECURRENCE_REASON_REQUIRED);
+        }
+        return reason;
+    }
+
+    /** @return 이번 요청으로 판정이 저장·변경됐으면 true. 동시에 들어온 최초 확정이 이미 저장됐으면 false */
+    private boolean save(NewDecision row, RecurrenceDecision previous) {
+        if (previous == null) {
+            return decisions.insert(row);
+        }
+        decisions.change(row, previous);
+        return true;
     }
 
     /** 원인이 승인·확인됐고 AI 재발 검토 결과가 있어야 확정할 수 있음 */
@@ -93,11 +119,8 @@ public class RecurrenceDecisionService {
         return check;
     }
 
-    private RecurrenceDecisionResponse respond(String rmaId, Decision saved, RecurrenceDecision requested) {
-        if (saved.decision() != requested) {
-            throw new ApiException(RecurrenceErrorCode.RECURRENCE_ALREADY_DECIDED);
-        }
+    private RecurrenceDecisionResponse respond(String rmaId, Decision saved) {
         return new RecurrenceDecisionResponse(rmaId, saved.decision(), saved.decidedBy(),
-                KoreaTime.inSeoul(saved.decidedAt()));
+                KoreaTime.inSeoul(saved.decidedAt()), saved.reason());
     }
 }

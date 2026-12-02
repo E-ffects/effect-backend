@@ -63,6 +63,19 @@ class QualityDashboardIntegrationTest {
     }
 
     @Test
+    void 재발_판정을_바꾸면_대책_효과율은_품목_대책별_최신_판정으로_센다() throws Exception {
+        // ACT-C는 재발 판정(R3) 때문에 효과 없음으로 세던 대책. 같은 품목을 신규로 바꾼 최신 행이 생기면 효과 있음으로 셈
+        jdbc.sql("""
+                INSERT INTO pcb.recurrence_review VALUES
+                    ('R4', 'C1', 'ACT-C', 'NOT_RECURRENCE', '2025-12-31T21:00:00+09:00')
+                """).update();
+
+        mvc.perform(request(Role.QUALITY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.kpis.countermeasure_effect_rate.value").value(100.0));
+    }
+
+    @Test
     void 조사_순위는_중복_연결을_제외하고_조사_전체_손실과_근거_RMA를_반환한다() throws Exception {
         mvc.perform(request(Role.QUALITY))
                 .andExpect(status().isOk())
