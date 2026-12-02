@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -161,6 +162,20 @@ class HttpAiClientIntegrationTest {
         mvc.perform(request).andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.rag_store").value("unknown"))
                 .andExpect(jsonPath("$.content.masking").value("unknown"));
+    }
+
+    @Test
+    void 화면_요청의_요청_ID를_AI_호출에_넘기고_응답_헤더로_돌려준다() throws Exception {
+        responder = call -> new Reply(200, """
+                {"status":"ok","db":"ok","llm":"ok"}
+                """);
+        mvc.perform(get("/api/ai/health").contextPath("/api")
+                        .header("Authorization", "Bearer " + jwt.createAccessToken(7L, Role.QUALITY))
+                        .header("X-Request-ID", "ingress-req-42"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("X-Request-ID", "ingress-req-42"));
+
+        assertThat(CALLS).extracting(Call::requestId).containsExactly("ingress-req-42");
     }
 
     @Test
@@ -327,6 +342,7 @@ class HttpAiClientIntegrationTest {
                     var call = new Call(exchange.getRequestURI().getPath(),
                             exchange.getRequestURI().getQuery(),
                             exchange.getRequestHeaders().getFirst("Authorization"),
+                            exchange.getRequestHeaders().getFirst("X-Request-ID"),
                             new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                     CALLS.add(call);
                     var reply = responder.apply(call);
@@ -343,7 +359,7 @@ class HttpAiClientIntegrationTest {
         }
     }
 
-    private record Call(String path, String query, String authorization, String body) {
+    private record Call(String path, String query, String authorization, String requestId, String body) {
     }
 
     private record Reply(int status, String body) {

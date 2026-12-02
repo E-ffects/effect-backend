@@ -22,6 +22,13 @@ jwt:
   secret: ${JWT_SECRET}
 
 logging:
+  # JSON 한 줄 로그 (Elastic Common Schema). 요청 ID는 request_id 필드
+  structured:
+    format:
+      console: ecs
+    ecs:
+      service:
+        name: effect-backend
   level:
     root: INFO
     com.u1_2.effect: INFO
