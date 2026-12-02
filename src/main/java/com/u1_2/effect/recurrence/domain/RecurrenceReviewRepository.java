@@ -1,5 +1,6 @@
 package com.u1_2.effect.recurrence.domain;
 
+import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -26,6 +27,16 @@ public class RecurrenceReviewRepository {
     public List<String> findItemIds(String rmaId) {
         return jdbcClient.sql("SELECT rma_item_id FROM pcb.rma_item WHERE rma_id = :rmaId ORDER BY rma_item_id")
                 .param("rmaId", rmaId).query(String.class).list();
+    }
+
+    /** 같은 (품목, 대책)에 남은 가장 늦은 판정 시각. 번복 기록이 항상 그 뒤에 오게 할 때 씀 */
+    public Optional<OffsetDateTime> findLatestReviewedAt(String rmaItemId, String correctiveActionId) {
+        return jdbcClient.sql("""
+                SELECT reviewed_at::timestamptz FROM pcb.recurrence_review
+                WHERE rma_item_id = :itemId AND corrective_action_id = :actionId
+                ORDER BY reviewed_at::timestamptz DESC LIMIT 1
+                """).param("itemId", rmaItemId).param("actionId", correctiveActionId)
+                .query(OffsetDateTime.class).optional();
     }
 
     public void insert(Review review) {

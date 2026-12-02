@@ -21,7 +21,7 @@ public class RecurrenceDecisionController {
 
     private final RecurrenceDecisionService service;
 
-    @Operation(summary = "품질 담당자가 RMA 재발 여부를 최초 확정")
+    @Operation(summary = "품질 담당자가 RMA 재발 여부를 확정하거나 사유와 함께 변경")
     @PostMapping("/rmas/{rmaId}/recurrence")
     public ResponseEntity<ResponseDto<RecurrenceDecisionResponse>> decide(
             @PathVariable String rmaId, @Valid @RequestBody DecideRecurrenceRequest request, @CurrentUser AuthUser user

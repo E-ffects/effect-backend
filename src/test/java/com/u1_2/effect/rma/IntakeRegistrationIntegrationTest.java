@@ -438,6 +438,41 @@ class IntakeRegistrationIntegrationTest {
     }
 
     @Test
+    void 에이전트_협업_필드와_모델_버전은_품질에만_그대로_전달하고_에이전트_실패는_부분_완료로_보존한다() throws Exception {
+        var analysis = startAnalysis("analysis-harness", RAW_TEXT);
+        // agents-0.6 응답: 한 에이전트가 실패해 PARTIAL + AGENT_FAILED, 협업 흐름은 result.orchestration과 trace[].messages
+        doReturn(Optional.of(jsonMapper.readTree("""
+                {"status":"PARTIAL","as_of":"2025-11-20T12:00:00+09:00","warnings":["AGENT_FAILED"],
+                 "model_versions":{"llm":"openai:gpt-5.4-mini","prompt":"agents-0.6","rules":"pcb-v6","cause_ranker":null},
+                 "result":{"qa_review":{"analysis_level":"L3"},"drafts":{"reply_mode":"INVESTIGATING"},
+                           "orchestration":{"route":"STANDARD","failed":["MANUFACTURING"],"requests":1,"answered":1}},
+                 "trace":[{"step":3,"agent":"MANUFACTURING","failed":"RuntimeError: timeout",
+                           "messages":[{"id":7,"from":"QA","to":"MANUFACTURING","type":"REQUEST","content":"추적 요청",
+                                        "data":{"causes":["C1"]}},
+                                       {"id":8,"from":"MANUFACTURING","to":"QA","type":"REPORT","content":"기본값",
+                                        "reply_to":7}]}]}
+                """))).when(aiClient).getAnalysis(analysis.analysisId());
+        pollNow(analysis.analysisId());
+
+        findAnalysis(analysis.rmaId(), Role.QUALITY)
+                .andExpect(jsonPath("$.content.analysis_state").value("PARTIAL"))
+                .andExpect(jsonPath("$.content.warnings[0]").value("AGENT_FAILED"))
+                .andExpect(jsonPath("$.content.model_versions.prompt").value("agents-0.6"))
+                .andExpect(jsonPath("$.content.result.orchestration.failed[0]").value("MANUFACTURING"))
+                .andExpect(jsonPath("$.content.trace[0].failed").value("RuntimeError: timeout"))
+                .andExpect(jsonPath("$.content.trace[0].messages[0].id").value(7))
+                .andExpect(jsonPath("$.content.trace[0].messages[0].data.causes[0]").value("C1"))
+                .andExpect(jsonPath("$.content.trace[0].messages[1].reply_to").value(7));
+        findAnalysis(analysis.rmaId(), Role.CS)
+                .andExpect(jsonPath("$.content.analysis_state").value("PARTIAL"))
+                .andExpect(jsonPath("$.content.result.drafts.reply_mode").value("INVESTIGATING"))
+                .andExpect(jsonPath("$.content.result.orchestration").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.content.trace").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.content.model_versions").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.content.warnings").isEmpty());
+    }
+
+    @Test
     void 분석_부분_완료는_결과를_보존하고_실패는_내부_오류_내용을_CS에_숨긴다() throws Exception {
         var partial = startAnalysis("analysis-partial", RAW_TEXT);
         var partialResponse = jsonMapper.readTree("""

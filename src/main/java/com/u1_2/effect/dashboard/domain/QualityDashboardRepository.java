@@ -33,13 +33,20 @@ public class QualityDashboardRepository {
                     WHERE link.applicability IN ('APPLIES', 'APPLIES_PHOTO_ONLY')
                       AND link.decided_at::timestamptz < :end
                       AND ca.certainty_status = 'CONFIRMED' AND ca.approved_at::timestamptz < :end
+                ), latest_action_reviews AS (
+                    -- 재발 판정은 번복될 수 있어 (품목, 대책)별 가장 늦은 판정만 남김. AI 명세 3-3과 같은 기준
+                    SELECT DISTINCT ON (r.rma_item_id, r.corrective_action_id)
+                           r.rma_item_id, r.corrective_action_id, r.verdict, r.reviewed_at::timestamptz AS reviewed_at
+                    FROM pcb.recurrence_review r
+                    WHERE r.reviewed_at::timestamptz < :end
+                    ORDER BY r.rma_item_id, r.corrective_action_id, r.reviewed_at::timestamptz DESC, r.review_id DESC
                 ), actions AS (
                     SELECT count(*) AS completed_actions,
                            count(*) FILTER (WHERE check_result.result = 'EFFECTIVE'
                                AND NOT EXISTS (
-                                   SELECT 1 FROM pcb.recurrence_review r
+                                   SELECT 1 FROM latest_action_reviews r
                                    WHERE r.corrective_action_id = a.corrective_action_id
-                                     AND r.verdict = 'RECURRENCE' AND r.reviewed_at::timestamptz < :end
+                                     AND r.verdict = 'RECURRENCE'
                                )) AS effective_actions
                     FROM pcb.corrective_action a
                     LEFT JOIN LATERAL (
@@ -80,11 +87,11 @@ public class QualityDashboardRepository {
                            count(*) FILTER (WHERE EXISTS (
                                SELECT 1
                                FROM pcb.corrective_action ca
-                               JOIN pcb.recurrence_review rr ON rr.corrective_action_id = ca.corrective_action_id
+                               JOIN latest_action_reviews rr ON rr.corrective_action_id = ca.corrective_action_id
                                WHERE ca.investigation_id = oc.investigation_id
                                  AND rr.verdict = 'RECURRENCE'
-                                 AND rr.reviewed_at::timestamptz >= oc.closed_at
-                                 AND rr.reviewed_at::timestamptz <= oc.closed_at + interval '6 months'
+                                 AND rr.reviewed_at >= oc.closed_at
+                                 AND rr.reviewed_at <= oc.closed_at + interval '6 months'
                            ) OR EXISTS (
                                SELECT 1
                                FROM pcb.investigation reopened

@@ -108,7 +108,9 @@ public class RmaAnalysisPollingService {
         boolean saved = save(new Update(pending.analysisId(), state, asOf == null ? null : OffsetDateTime.parse(asOf),
                 json(response.get("progress")), hasResult ? json(response.get("result")) : null,
                 completed ? json(response.get("trace")) : null, json(response.get("warnings")), error,
-                completed ? response.path("langsmith_run_id").asString(null) : null, completed ? now : null, now,
+                completed ? response.path("langsmith_run_id").asString(null) : null,
+                // 에이전트·규칙 버전은 result 밖 최상위에 옴. 끝난 분석에만 남겨 버전별 결과를 구분함
+                completed ? json(response.get("model_versions")) : null, completed ? now : null, now,
                 pending.claimedUntil()));
 
         if (saved && hasResult) {
@@ -137,7 +139,7 @@ public class RmaAnalysisPollingService {
     private void fail(Pending pending, String code, String detail) {
         OffsetDateTime now = OffsetDateTime.now(appClock);
         save(new Update(pending.analysisId(), "FAILED", null, null, null, null, null,
-                error(code, detail), null, now, now, pending.claimedUntil()));
+                error(code, detail), null, null, now, now, pending.claimedUntil()));
     }
 
     private boolean save(Update update) {
