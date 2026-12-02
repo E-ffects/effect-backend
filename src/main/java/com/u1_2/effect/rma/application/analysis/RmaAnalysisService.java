@@ -61,7 +61,7 @@ public class RmaAnalysisService {
         return new RmaAnalysisResponse(rmaId, analysisId, state, KoreaTime.inSeoul(snapshot.asOf()), snapshot.mode(),
                 progress, result, quality && trace == null ? jsonMapper.nullNode() : trace,
                 warnings == null ? jsonMapper.createArrayNode() : warnings, error, KoreaTime.inSeoul(snapshot.updatedAt()),
-                quality ? snapshot.langsmithRunId() : null, decision);
+                quality ? snapshot.langsmithRunId() : null, quality ? read(snapshot.modelVersions()) : null, decision);
     }
 
     private ObjectNode customerResult(JsonNode result) {

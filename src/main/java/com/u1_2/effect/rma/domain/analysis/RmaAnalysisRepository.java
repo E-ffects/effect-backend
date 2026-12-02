@@ -71,6 +71,7 @@ public class RmaAnalysisRepository {
                        a.progress_json::text AS progress, a.result_json::text AS result,
                        a.trace_json::text AS trace, a.warnings_json::text AS warnings,
                        a.error_json::text AS error, a.langsmith_run_id,
+                       a.model_versions_json::text AS model_versions,
                        COALESCE(a.updated_at, a.completed_at, a.created_at) AS updated_at,
                        d.approval_status,
                        CASE WHEN d.approval_status IN ('APPROVED', 'CONFIRMED')
@@ -125,6 +126,7 @@ public class RmaAnalysisRepository {
                     result_json = CAST(:result AS jsonb), trace_json = CAST(:trace AS jsonb),
                     warnings_json = COALESCE(CAST(:warnings AS jsonb), warnings_json),
                     error_json = CAST(:error AS jsonb), langsmith_run_id = :langsmithRunId,
+                    model_versions_json = CAST(:modelVersions AS jsonb),
                     completed_at = :completedAt, updated_at = :updatedAt,
                     next_poll_at = clock_timestamp() + poll_interval_ms * INTERVAL '1 millisecond'
                 WHERE analysis_id = :analysisId AND next_poll_at = :claimedUntil
@@ -170,7 +172,8 @@ public class RmaAnalysisRepository {
 
     public record Snapshot(String rmaId, String analysisId, String analysisState, OffsetDateTime asOf, String mode,
                            String progress, String result, String trace, String warnings, String error,
-                           String langsmithRunId, OffsetDateTime updatedAt, String approvalStatus, String adoptedCauseCode) {
+                           String langsmithRunId, String modelVersions, OffsetDateTime updatedAt,
+                           String approvalStatus, String adoptedCauseCode) {
     }
 
     public record Pending(String analysisId, String rmaId, boolean timedOut, OffsetDateTime claimedUntil) {
@@ -184,7 +187,7 @@ public class RmaAnalysisRepository {
     }
 
     public record Update(String analysisId, String state, OffsetDateTime asOf, String progress, String result,
-                         String trace, String warnings, String error, String langsmithRunId,
+                         String trace, String warnings, String error, String langsmithRunId, String modelVersions,
                          OffsetDateTime completedAt, OffsetDateTime updatedAt, OffsetDateTime claimedUntil) {
     }
 }
