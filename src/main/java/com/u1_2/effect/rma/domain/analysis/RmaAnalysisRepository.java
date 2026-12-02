@@ -85,8 +85,8 @@ public class RmaAnalysisRepository {
                     ORDER BY %s LIMIT 1
                 ) a ON TRUE
                 LEFT JOIN app.cause_decision d ON :includeDecision AND d.analysis_id = a.analysis_id AND d.rma_id = c.rma_id
-                WHERE c.rma_id = :rmaId AND CAST(c.opened_at AS timestamptz) < :cutoff
-                """.formatted(RmaHistoryOrder.ANALYSIS)).param("rmaId", rmaId)
+                WHERE c.rma_id = :rmaId AND %s
+                """.formatted(RmaHistoryOrder.ANALYSIS, DataCutoff.known("c.opened_at"))).param("rmaId", rmaId)
                 .param("includeDecision", includeDecision).param(DataCutoff.PARAM, dataCutoff.endOfToday())
                 .query(Snapshot.class).optional();
     }

@@ -33,9 +33,9 @@ public class RmaCommunicationRepository {
                 LEFT JOIN app.communication_meta meta ON meta.message_id = c.message_id
                 LEFT JOIN users u ON u.id = meta.author_user_id
                 WHERE c.rma_id = :rmaId AND (:includeInternal OR c.audience = 'customer' OR c.author_role = 'customer')
-                  AND CAST(c.sent_at AS timestamptz) < :cutoff
+                  AND %s
                 ORDER BY sent_at, c.message_id
-                """).param("rmaId", rmaId).param("includeInternal", includeInternal)
+                """.formatted(DataCutoff.known("c.sent_at"))).param("rmaId", rmaId).param("includeInternal", includeInternal)
                 .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Message.class).list();
     }
 

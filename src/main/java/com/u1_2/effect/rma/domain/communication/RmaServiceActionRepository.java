@@ -15,8 +15,8 @@ public class RmaServiceActionRepository {
     private static final String FROM_CLAIM = """
             FROM pcb.service_action a
             JOIN pcb.rma_item i USING (rma_item_id)
-            WHERE i.rma_id = :rmaId AND CAST(a.decided_at AS timestamptz) < :cutoff
-            """;
+            WHERE i.rma_id = :rmaId AND %s
+            """.formatted(DataCutoff.known("a.decided_at"));
 
     private final JdbcClient jdbcClient;
     private final DataCutoff dataCutoff;

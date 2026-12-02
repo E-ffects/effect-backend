@@ -15,8 +15,8 @@ public class AlertRepository {
     private static final String VISIBLE = """
             FROM app.alert a
             LEFT JOIN app.alert_user_state s ON s.alert_id = a.id AND s.user_id = :userId
-            WHERE s.deleted_at IS NULL AND a.created_at < :cutoff
-            """;
+            WHERE s.deleted_at IS NULL AND %s
+            """.formatted(DataCutoff.known("a.created_at"));
 
     private static final String ITEM = """
             SELECT a.id, a.type, a.rma_id, a.corrective_action_id, a.pattern_id, a.target_label, a.reason, a.check_items,
@@ -50,7 +50,7 @@ public class AlertRepository {
     }
 
     public long maxId() {
-        return jdbcClient.sql("SELECT coalesce(max(id), 0) FROM app.alert WHERE created_at < :cutoff")
+        return jdbcClient.sql("SELECT coalesce(max(id), 0) FROM app.alert WHERE " + DataCutoff.known("created_at"))
                 .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Long.class).single();
     }
 

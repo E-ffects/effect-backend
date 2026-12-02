@@ -29,13 +29,14 @@ public class RmaReviewRepository {
                 ORDER BY %s LIMIT 1
             ) t ON TRUE
             WHERE d.approval_status = :status AND COALESCE(t.analysis_level, d.analysis_level) IN (:levels)
-                AND CAST(c.opened_at AS timestamptz) < :cutoff AND COALESCE(a.completed_at, a.created_at) < :cutoff
+                AND %s AND %s
                 AND (d.approval_status <> 'WAITING' OR a.analysis_id = (
                     SELECT analysis.analysis_id FROM app.ai_analysis analysis
                     WHERE analysis.rma_id = d.rma_id AND analysis.analysis_state IN (:resultStates)
                     ORDER BY %s LIMIT 1
                 ))
-            """.formatted(RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS);
+            """.formatted(RmaHistoryOrder.TRIAGE, DataCutoff.known("c.opened_at"),
+                    DataCutoff.known("COALESCE(a.completed_at, a.created_at)"), RmaHistoryOrder.ANALYSIS);
 
     private final JdbcClient jdbcClient;
     private final DataCutoff dataCutoff;
@@ -79,9 +80,9 @@ public class RmaReviewRepository {
                     WHERE ri.rma_id = i.rma_id
                     ORDER BY %s LIMIT 1
                 ) latest_symptom ON TRUE
-                WHERE i.intake_state = 'TRIAGE_REVIEW' AND CAST(c.opened_at AS timestamptz) < :cutoff
+                WHERE i.intake_state = 'TRIAGE_REVIEW' AND %s
                 ORDER BY opened_at DESC, c.rma_id DESC LIMIT :size OFFSET :offset
-                """.formatted(RmaHistoryOrder.SYMPTOM)).param("size", size).param("offset", offset)
+                """.formatted(RmaHistoryOrder.SYMPTOM, DataCutoff.known("c.opened_at"))).param("size", size).param("offset", offset)
                 .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(TriageRow.class).list();
     }
 
@@ -89,8 +90,8 @@ public class RmaReviewRepository {
         return jdbcClient.sql("""
                 SELECT COUNT(*) FROM app.intake i JOIN pcb.rma_claim c ON c.rma_id = i.rma_id
                 JOIN pcb.customer u ON u.customer_id = c.customer_id
-                WHERE i.intake_state = 'TRIAGE_REVIEW' AND CAST(c.opened_at AS timestamptz) < :cutoff
-                """).param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Long.class).single();
+                WHERE i.intake_state = 'TRIAGE_REVIEW' AND %s
+                """.formatted(DataCutoff.known("c.opened_at"))).param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Long.class).single();
     }
 
     public enum ApprovalStatus { WAITING, APPROVED, REJECTED, CONFIRMED }

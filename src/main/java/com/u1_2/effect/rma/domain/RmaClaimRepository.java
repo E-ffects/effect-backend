@@ -14,7 +14,7 @@ import org.springframework.stereotype.Repository;
 public class RmaClaimRepository {
 
     /** 오늘까지 접수된 RMA만 있는 것으로 봄. 데이터셋의 오늘 이후 날짜 접수는 아직 없는 접수로 취급 ({@link DataCutoff}) */
-    public static final String KNOWN = "CAST(opened_at AS timestamptz) < :" + DataCutoff.PARAM;
+    private static final String KNOWN = DataCutoff.known("opened_at");
 
     private final JdbcClient jdbcClient;
     private final DataCutoff dataCutoff;

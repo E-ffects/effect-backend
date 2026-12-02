@@ -72,7 +72,7 @@ public class RmaListRepository {
             ), filtered AS (
                 SELECT *
                 FROM claims
-                WHERE opened_at < :cutoff
+                WHERE %s
                   AND (CAST(:q AS text) IS NULL OR position(lower(:q) IN
                        lower(concat_ws(' ', rma_id, customer_name, reported_part_no, major_name, minor_name))) > 0)
                   AND (CAST(:product AS text) IS NULL OR reported_part_no = :product)
@@ -86,7 +86,8 @@ public class RmaListRepository {
                   AND (CAST(:overDays AS integer) IS NULL OR (cs_status <> 'CLOSED' AND
                        CAST(:today AS date) - (opened_at AT TIME ZONE 'Asia/Seoul')::date >= :overDays))
             )
-            """.formatted(RmaHistoryOrder.SYMPTOM, RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS);
+            """.formatted(RmaHistoryOrder.SYMPTOM, RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS,
+                    DataCutoff.known("opened_at"));
 
     private final JdbcClient jdbcClient;
     private final DataCutoff dataCutoff;
@@ -102,14 +103,14 @@ public class RmaListRepository {
                     SELECT total, COALESCE((open_position - 1) / :size + 1, :page) AS page,
                            open_position IS NOT NULL AS open_found,
                            EXISTS(SELECT 1 FROM pcb.rma_claim
-                                  WHERE rma_id = :open AND CAST(opened_at AS timestamptz) < :cutoff) AS open_exists
+                                  WHERE rma_id = :open AND %s) AS open_exists
                     FROM summary
                 )
                 SELECT r.*, s.total, s.page, s.open_found, s.open_exists
                 FROM selected s LEFT JOIN ranked r
                     ON r.position > (s.page - 1) * :size AND r.position <= s.page * :size
                 ORDER BY r.position
-                """.formatted(orderBy(sort)), filter, today)
+                """.formatted(orderBy(sort), DataCutoff.known("opened_at")), filter, today)
                 .param("open", open).param("page", page).param("size", size)
                 .query((row, index) -> new PageRow(row.getString("rma_id") == null ? null : readClaim(row),
                         row.getLong("total"), row.getLong("page"), row.getBoolean("open_found"),

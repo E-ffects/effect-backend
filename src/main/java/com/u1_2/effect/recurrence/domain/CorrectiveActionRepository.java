@@ -17,11 +17,11 @@ public class CorrectiveActionRepository {
             SELECT corrective_action_id, investigation_id, action_role, action_category, description,
                    owner_dept, cause_code, escape_code, selected_at::timestamptz AS selected_at,
                    due_at::timestamptz AS due_at,
-                   CASE WHEN implemented_at::timestamptz < :cutoff THEN implemented_at::timestamptz END AS implemented_at,
+                   %s AS implemented_at,
                    verification_status, scope_json AS scope
             FROM pcb.corrective_action
-            WHERE corrective_action_id = :actionId AND selected_at::timestamptz < :cutoff
-            """;
+            WHERE corrective_action_id = :actionId AND %s
+            """.formatted(DataCutoff.knownOrNull("implemented_at"), DataCutoff.known("selected_at"));
 
     private final JdbcClient jdbcClient;
     private final DataCutoff dataCutoff;

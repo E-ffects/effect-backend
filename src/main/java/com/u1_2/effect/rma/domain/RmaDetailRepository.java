@@ -49,8 +49,8 @@ public class RmaDetailRepository {
                     LIMIT 1
                 ) a ON TRUE
                 LEFT JOIN app.cause_decision d ON d.analysis_id = a.analysis_id
-                WHERE c.rma_id = :rmaId AND CAST(c.opened_at AS timestamptz) < :cutoff
-                """.formatted(RmaHistoryOrder.ANALYSIS)).param("rmaId", rmaId)
+                WHERE c.rma_id = :rmaId AND %s
+                """.formatted(RmaHistoryOrder.ANALYSIS, DataCutoff.known("c.opened_at"))).param("rmaId", rmaId)
                 .param("includeTriageProposal", includeTriageProposal).param(DataCutoff.PARAM, dataCutoff.endOfToday())
                 .query((row, index) -> new Claim(
                         row.getString("rma_id"), readTime(row, "opened_at"), readTime(row, "occurred_at"),
