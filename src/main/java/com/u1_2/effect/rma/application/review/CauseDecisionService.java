@@ -65,7 +65,8 @@ public class CauseDecisionService {
         OffsetDateTime now = OffsetDateTime.now(appClock);
         String status = request.decision().name();
         repository.save(new Decision(rmaId, target.analysisId(), status, level,
-                jsonMapper.writeValueAsString(request.candidates()), request.comment(), editor, now, confirmed));
+                jsonMapper.writeValueAsString(request.candidates()), request.comment(), editor, now, request.keptDefault(),
+                confirmed));
 
         // 반려는 판정 이력만 보관함. 승인·확인일 때만 원본 DB에 원인과 조사 연결을 함께 남김
         if (confirmed) {
