@@ -2,6 +2,7 @@ package com.u1_2.effect.ai.presentation;
 
 import com.u1_2.effect.config.ai.AiClient;
 import com.u1_2.effect.config.ai.AiClient.Health;
+import com.u1_2.effect.config.ai.AiHealthTransitionLog;
 import com.u1_2.effect.global.dto.ResponseDto;
 import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
@@ -15,6 +16,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class AiHealthController {
 
     private final ObjectProvider<AiClient> aiClient;
+    private final AiHealthTransitionLog transitions;
 
     @Operation(summary = "AI 서비스 상태 조회")
     @GetMapping("/ai/health")
@@ -24,6 +26,7 @@ public class AiHealthController {
         Health health = client == null
                 ? new Health(false, null, "unconfigured", "unknown", "unknown")
                 : client.health();
+        transitions.record(health);
         return ResponseEntity.ok(ResponseDto.ofSuccess(health));
     }
 }
