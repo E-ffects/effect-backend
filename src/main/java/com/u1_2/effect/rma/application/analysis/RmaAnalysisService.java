@@ -79,6 +79,8 @@ public class RmaAnalysisService {
             var drafts = filtered.putObject("drafts");
             copyIfPresent(result.get("drafts"), drafts, "customer_reply");
             copyIfPresent(result.get("drafts"), drafts, "service_action");
+            // 회신 방향: CAUSE_AREA(원인 범주 안내), INVESTIGATING(조사 중), SAMPLE_REQUEST(시료 요청), REQUERY(재질의)
+            copyIfPresent(result.get("drafts"), drafts, "reply_mode");
         }
         return filtered;
     }
