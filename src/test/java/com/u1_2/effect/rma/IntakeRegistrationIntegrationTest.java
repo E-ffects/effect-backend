@@ -501,6 +501,40 @@ class IntakeRegistrationIntegrationTest {
                 .andExpect(jsonPath("$.content.error.code").value("ANALYSIS_LOST"));
     }
 
+    @Test
+    void 제한_시간이_지난_뒤_조회해도_AI가_끝낸_분석은_결과를_저장한다() throws Exception {
+        var analysis = startAnalysis("analysis-finished-late", RAW_TEXT);
+        for (int i = 0; i < 3; i++) {
+            pollNow(analysis.analysisId());
+        }
+        // 목업은 네 번째 조회에서 완료 결과를 돌려줌. 그 사이 제한 시간(75초)이 지난 상황
+        jdbcClient.sql("UPDATE app.ai_analysis SET poll_started_at = CURRENT_TIMESTAMP - INTERVAL '76 seconds' "
+                       + "WHERE analysis_id = :id").param("id", analysis.analysisId()).update();
+        pollNow(analysis.analysisId());
+
+        findAnalysis(analysis.rmaId(), Role.QUALITY)
+                .andExpect(jsonPath("$.content.analysis_state").value("SUCCEEDED"))
+                .andExpect(jsonPath("$.content.result.cause_candidates[0].cause_code").isString());
+    }
+
+    @Test
+    void CS는_회신_초안과_함께_회신_방향을_받는다() throws Exception {
+        var analysis = startAnalysis("analysis-reply-mode", RAW_TEXT);
+        doReturn(Optional.of(jsonMapper.readTree("""
+                {"status":"SUCCEEDED","as_of":"2025-11-20T12:00:00+09:00",
+                 "result":{"qa_review":{"analysis_level":"L3","verdict":{"status":"CONFIRMABLE"}},
+                           "incident":{"status":"ONGOING"},
+                           "drafts":{"customer_reply":"회신 초안","reply_mode":"INVESTIGATING"}}}
+                """))).when(aiClient).getAnalysis(analysis.analysisId());
+        pollNow(analysis.analysisId());
+
+        findAnalysis(analysis.rmaId(), Role.CS)
+                .andExpect(jsonPath("$.content.result.drafts.reply_mode").value("INVESTIGATING"))
+                .andExpect(jsonPath("$.content.result.drafts.customer_reply").value("회신 초안"))
+                .andExpect(jsonPath("$.content.result.qa_review.verdict").doesNotHaveJsonPath())
+                .andExpect(jsonPath("$.content.result.incident").doesNotHaveJsonPath());
+    }
+
     private AnalysisIds startAnalysis(String key, String rawText) throws Exception {
         var response = mockMvc.perform(intake(rawText, key, Role.CS)).andExpect(status().isOk())
                 .andReturn().getResponse();
