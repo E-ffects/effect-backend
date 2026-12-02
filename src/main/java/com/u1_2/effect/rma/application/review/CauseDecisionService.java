@@ -8,6 +8,7 @@ import com.u1_2.effect.rma.domain.RmaClaimRepository;
 import com.u1_2.effect.rma.domain.RmaErrorCode;
 import com.u1_2.effect.rma.domain.analysis.RmaAnalysisRepository;
 import com.u1_2.effect.rma.domain.review.CauseDecisionRepository;
+import com.u1_2.effect.mlops.application.LangSmithFeedbackRecorder;
 import com.u1_2.effect.rma.domain.review.CauseDecisionRepository.Decision;
 import com.u1_2.effect.rma.domain.review.RmaInvestigationRepository;
 import com.u1_2.effect.rma.domain.review.RmaInvestigationRepository.Assessment;
@@ -42,6 +43,7 @@ public class CauseDecisionService {
     private final RmaAnalysisRepository analysisRepository;
     private final RmaInvestigationRepository investigationRepository;
     private final AuthService authService;
+    private final LangSmithFeedbackRecorder feedbackRecorder;
     private final JsonMapper jsonMapper;
     private final Clock appClock;
 
@@ -71,6 +73,9 @@ public class CauseDecisionService {
         // 반려는 판정 이력만 보관함. 승인·확인일 때만 원본 DB에 원인과 조사 연결을 함께 남김
         if (confirmed) {
             saveConfirmedCause(rmaId, adopted, level, editor, request.comment(), now);
+            // 같은 트랜잭션에 대기 기록만 남김. 전송은 LangSmithSenderJob이 커밋 뒤에 함
+            feedbackRecorder.recordCause(target.analysisId(), adopted.path("cause_code").stringValue(),
+                    request.keptDefault(), now);
             claimRepository.updateQaStatus(rmaId, "CAUSE_DECIDED");
         }
         return new RmaCauseDecisionResponse(rmaId, status, editor, now);
