@@ -55,6 +55,9 @@ ai:
   base-url: ${AI_BASE_URL:http://127.0.0.1:8080/ai/v1}
 
 app:
+  db:
+    # 이 시간 넘게 걸린 SQL을 WARN으로 남김. 파라미터 값은 남기지 않음 (0이면 끔)
+    slow-query-ms: ${DB_SLOW_QUERY_MS:500}
   service-action:
     # pcb.service_action.policy_version. 적재한 PCB 데이터 버전에 맞춤 (v5: B2B-QA-2025, v6: B2B-QA-2026)
     policy-version: ${APP_SERVICE_ACTION_POLICY_VERSION:B2B-QA-2026}
