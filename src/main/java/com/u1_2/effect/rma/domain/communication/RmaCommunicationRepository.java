@@ -1,5 +1,6 @@
 package com.u1_2.effect.rma.domain.communication;
 
+import com.u1_2.effect.global.time.DataCutoff;
 import com.u1_2.effect.rma.domain.analysis.AnalysisResultStates;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -20,6 +21,7 @@ public class RmaCommunicationRepository {
             """;
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public List<Message> findMessages(String rmaId, boolean includeInternal) {
         // CS에는 고객에게 보낸 회신과 고객이 보낸 메시지만 보여 줌
@@ -31,8 +33,10 @@ public class RmaCommunicationRepository {
                 LEFT JOIN app.communication_meta meta ON meta.message_id = c.message_id
                 LEFT JOIN users u ON u.id = meta.author_user_id
                 WHERE c.rma_id = :rmaId AND (:includeInternal OR c.audience = 'customer' OR c.author_role = 'customer')
+                  AND CAST(c.sent_at AS timestamptz) < :cutoff
                 ORDER BY sent_at, c.message_id
-                """).param("rmaId", rmaId).param("includeInternal", includeInternal).query(Message.class).list();
+                """).param("rmaId", rmaId).param("includeInternal", includeInternal)
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Message.class).list();
     }
 
     public void insertMessage(NewMessage message) {

@@ -1,5 +1,6 @@
 package com.u1_2.effect.rma.domain;
 
+import com.u1_2.effect.global.time.DataCutoff;
 import com.u1_2.effect.global.time.KoreaTime;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -71,7 +72,8 @@ public class RmaListRepository {
             ), filtered AS (
                 SELECT *
                 FROM claims
-                WHERE (CAST(:q AS text) IS NULL OR position(lower(:q) IN
+                WHERE opened_at < :cutoff
+                  AND (CAST(:q AS text) IS NULL OR position(lower(:q) IN
                        lower(concat_ws(' ', rma_id, customer_name, reported_part_no, major_name, minor_name))) > 0)
                   AND (CAST(:product AS text) IS NULL OR reported_part_no = :product)
                   AND (CAST(:defectType AS text) IS NULL OR major_name = :defectType)
@@ -87,6 +89,7 @@ public class RmaListRepository {
             """.formatted(RmaHistoryOrder.SYMPTOM, RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS);
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public Result search(Filter filter, LocalDate today, List<Sort> sort, int page, int size, String open) {
         var rows = filteredClaims("""
@@ -98,7 +101,8 @@ public class RmaListRepository {
                 ), selected AS (
                     SELECT total, COALESCE((open_position - 1) / :size + 1, :page) AS page,
                            open_position IS NOT NULL AS open_found,
-                           EXISTS(SELECT 1 FROM pcb.rma_claim WHERE rma_id = :open) AS open_exists
+                           EXISTS(SELECT 1 FROM pcb.rma_claim
+                                  WHERE rma_id = :open AND CAST(opened_at AS timestamptz) < :cutoff) AS open_exists
                     FROM summary
                 )
                 SELECT r.*, s.total, s.page, s.open_found, s.open_exists
@@ -128,7 +132,7 @@ public class RmaListRepository {
                 .param("classification", filter.classification()).param("status", filter.status())
                 .param("severity", filter.severity()).param("recurrence", filter.recurrence())
                 .param("from", filter.from()).param("to", filter.to()).param("overDays", filter.overDays())
-                .param("today", today);
+                .param("today", today).param(DataCutoff.PARAM, dataCutoff.endOfToday());
     }
 
     private String orderBy(List<Sort> sort) {

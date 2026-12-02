@@ -1,6 +1,7 @@
 package com.u1_2.effect.rma.domain.communication;
 
 import com.u1_2.effect.global.dto.PageParameters;
+import com.u1_2.effect.global.time.DataCutoff;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -14,16 +15,18 @@ public class RmaServiceActionRepository {
     private static final String FROM_CLAIM = """
             FROM pcb.service_action a
             JOIN pcb.rma_item i USING (rma_item_id)
-            WHERE i.rma_id = :rmaId
+            WHERE i.rma_id = :rmaId AND CAST(a.decided_at AS timestamptz) < :cutoff
             """;
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
     // 처리방안 정책 버전은 적재된 PCB 데이터 버전을 따름 (v5: B2B-QA-2025, v6: B2B-QA-2026)
     private final String policyVersion;
 
-    public RmaServiceActionRepository(JdbcClient jdbcClient,
+    public RmaServiceActionRepository(JdbcClient jdbcClient, DataCutoff dataCutoff,
                                       @Value("${app.service-action.policy-version}") String policyVersion) {
         this.jdbcClient = jdbcClient;
+        this.dataCutoff = dataCutoff;
         this.policyVersion = policyVersion;
     }
 
@@ -36,11 +39,13 @@ public class RmaServiceActionRepository {
                 ORDER BY COALESCE(a.executed_at::timestamptz, a.decided_at::timestamptz) DESC, a.action_id DESC
                 LIMIT :size OFFSET :offset
                 """).param("rmaId", rmaId).param("size", paging.size()).param("offset", paging.offset())
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday())
                 .query(ActionRow.class).list();
     }
 
     public long countHistory(String rmaId) {
-        return jdbcClient.sql("SELECT count(*) " + FROM_CLAIM).param("rmaId", rmaId).query(Long.class).single();
+        return jdbcClient.sql("SELECT count(*) " + FROM_CLAIM).param("rmaId", rmaId)
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Long.class).single();
     }
 
     public Optional<String> findItemId(String rmaId) {

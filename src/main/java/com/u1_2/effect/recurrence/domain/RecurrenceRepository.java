@@ -1,6 +1,7 @@
 package com.u1_2.effect.recurrence.domain;
 
 import com.u1_2.effect.global.dto.PageParameters;
+import com.u1_2.effect.global.time.DataCutoff;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -35,16 +36,20 @@ public class RecurrenceRepository {
             )
             """;
 
+    // 아직 선정되지 않은 대책과 아직 내려지지 않은 판정(데이터셋의 미래 기록)은 목록에서 뺌
     private static final String ACTION_FILTER = """
             WHERE (CAST(:investigationId AS text) IS NULL OR a.investigation_id = :investigationId)
+              AND a.selected_at::timestamptz < :cutoff
             """;
 
     private static final String REVIEW_FILTER = """
             WHERE (CAST(:actionId AS text) IS NULL OR r.corrective_action_id = :actionId)
               AND (CAST(:verdict AS text) IS NULL OR r.verdict = :verdict)
+              AND r.reviewed_at::timestamptz < :cutoff
             """;
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public List<ActionRow> findActions(String investigationId, PageParameters page, OffsetDateTime reviewEnd) {
         return page(actions(LATEST_REVIEWS + """
@@ -55,7 +60,8 @@ public class RecurrenceRepository {
                 SELECT a.corrective_action_id, a.investigation_id, i.title AS investigation_title,
                        a.action_role, a.action_category, a.description, a.owner_dept, a.cause_code,
                        a.selected_at::timestamptz AS selected_at, a.due_at::timestamptz AS due_at,
-                       a.implemented_at::timestamptz AS implemented_at, a.verification_status,
+                       CASE WHEN a.implemented_at::timestamptz < :cutoff THEN a.implemented_at::timestamptz END
+                           AS implemented_at, a.verification_status,
                        coalesce(r.recurrence_count, 0) AS recurrence_count
                 FROM pcb.corrective_action a
                 JOIN pcb.investigation i USING (investigation_id)
@@ -75,9 +81,10 @@ public class RecurrenceRepository {
 
     public Optional<ActionRef> findAction(String id) {
         return jdbcClient.sql("""
-                SELECT corrective_action_id, investigation_id, implemented_at::timestamptz AS implemented_at
-                FROM pcb.corrective_action WHERE corrective_action_id = :actionId
-                """).param("actionId", id).query(ActionRef.class).optional();
+                SELECT corrective_action_id, investigation_id,
+                       CASE WHEN implemented_at::timestamptz < :cutoff THEN implemented_at::timestamptz END AS implemented_at
+                FROM pcb.corrective_action WHERE corrective_action_id = :actionId AND selected_at::timestamptz < :cutoff
+                """).param("actionId", id).param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(ActionRef.class).optional();
     }
 
     public List<EffectCheck> findChecks(String actionId) {
@@ -132,11 +139,12 @@ public class RecurrenceRepository {
     }
 
     private JdbcClient.StatementSpec actions(String sql, String investigationId) {
-        return jdbcClient.sql(sql).param("investigationId", investigationId);
+        return jdbcClient.sql(sql).param("investigationId", investigationId).param(DataCutoff.PARAM, dataCutoff.endOfToday());
     }
 
     private JdbcClient.StatementSpec reviews(String sql, String actionId, String verdict) {
-        return jdbcClient.sql(sql).param("actionId", actionId).param("verdict", verdict);
+        return jdbcClient.sql(sql).param("actionId", actionId).param("verdict", verdict)
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday());
     }
 
     private JdbcClient.StatementSpec page(JdbcClient.StatementSpec query, PageParameters page) {

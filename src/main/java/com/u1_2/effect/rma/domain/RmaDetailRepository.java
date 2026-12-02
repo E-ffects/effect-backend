@@ -1,5 +1,6 @@
 package com.u1_2.effect.rma.domain;
 
+import com.u1_2.effect.global.time.DataCutoff;
 import com.u1_2.effect.global.time.KoreaTime;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,6 +20,7 @@ import tools.jackson.databind.json.JsonMapper;
 public class RmaDetailRepository {
 
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
     private final JsonMapper jsonMapper;
 
     public Optional<Claim> findClaim(String rmaId, boolean includeTriageProposal) {
@@ -47,9 +49,9 @@ public class RmaDetailRepository {
                     LIMIT 1
                 ) a ON TRUE
                 LEFT JOIN app.cause_decision d ON d.analysis_id = a.analysis_id
-                WHERE c.rma_id = :rmaId
+                WHERE c.rma_id = :rmaId AND CAST(c.opened_at AS timestamptz) < :cutoff
                 """.formatted(RmaHistoryOrder.ANALYSIS)).param("rmaId", rmaId)
-                .param("includeTriageProposal", includeTriageProposal)
+                .param("includeTriageProposal", includeTriageProposal).param(DataCutoff.PARAM, dataCutoff.endOfToday())
                 .query((row, index) -> new Claim(
                         row.getString("rma_id"), readTime(row, "opened_at"), readTime(row, "occurred_at"),
                         row.getString("raw_text"), row.getString("reported_part_no"), row.getString("reported_lot_no"),

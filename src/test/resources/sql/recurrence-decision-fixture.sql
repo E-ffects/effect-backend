@@ -2,7 +2,9 @@
 CREATE SCHEMA IF NOT EXISTS pcb;
 
 CREATE TABLE pcb.rma_claim (
-    rma_id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, cs_status TEXT NOT NULL, qa_status TEXT NOT NULL
+    rma_id TEXT PRIMARY KEY, customer_id TEXT NOT NULL, cs_status TEXT NOT NULL, qa_status TEXT NOT NULL,
+    -- 오늘(테스트 시계 2025-12-31) 이전 접수. 오늘 이후 접수는 조회에서 빠짐
+    opened_at TEXT NOT NULL DEFAULT '2025-12-30T09:00:00+09:00'
 );
 CREATE TABLE pcb.rma_item (rma_item_id TEXT PRIMARY KEY, rma_id TEXT NOT NULL);
 CREATE TABLE pcb.corrective_action (corrective_action_id TEXT PRIMARY KEY, cause_code TEXT);
@@ -20,7 +22,7 @@ VALUES (1, 'recurrence-qa', 'unused', '품질 검토자', 'QUALITY', LOCALTIMEST
 -- RMA-OTHER: AI 재발이지만 QA가 다른 원인(C2)을 채택
 -- RMA-NOACT: AI가 대책을 못 찾음 (해당 없음)
 -- RMA-WAIT: 원인 판정 대기, RMA-NONE: 분석 없음
-INSERT INTO pcb.rma_claim VALUES
+INSERT INTO pcb.rma_claim (rma_id, customer_id, cs_status, qa_status) VALUES
     ('RMA-REC', 'A01', 'OPEN', 'CAUSE_DECIDED'), ('RMA-PRE', 'A01', 'OPEN', 'CAUSE_DECIDED'),
     ('RMA-OTHER', 'A01', 'OPEN', 'CAUSE_DECIDED'), ('RMA-NOACT', 'A01', 'OPEN', 'CAUSE_DECIDED'),
     ('RMA-WAIT', 'A01', 'OPEN', 'ANALYZING'), ('RMA-NONE', 'A01', 'OPEN', 'RECEIVED');

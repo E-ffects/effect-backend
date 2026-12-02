@@ -21,6 +21,8 @@ public class AlertSourceRepository {
                    concat_ws(' · ', c.reported_part_no, e.rma_id), e.reason, e.check_items, e.event_at, e.pattern_id
             FROM events e JOIN pcb.rma_claim c USING (rma_id)
             WHERE NOT EXISTS (SELECT 1 FROM app.alert a WHERE a.source_key = e.source_key)
+              -- 데이터셋의 미래 기록은 그 시각이 지난 뒤 다음 갱신 때 알림이 됨
+              AND e.event_at <= :now AND CAST(c.opened_at AS timestamptz) <= :now
             ORDER BY e.event_at, e.source_key
             ON CONFLICT (source_key) DO NOTHING
             """;
@@ -138,6 +140,7 @@ public class AlertSourceRepository {
                 .param("causeOutcomeType", AlertType.CAUSE_OUTCOME.label())
                 .param("analysisOutcomeType", AlertType.ANALYSIS_OUTCOME.label())
                 .param("newIntakeType", AlertType.NEW_INTAKE.label())
+                .param("now", OffsetDateTime.now(appClock))
                 .update();
     }
 
