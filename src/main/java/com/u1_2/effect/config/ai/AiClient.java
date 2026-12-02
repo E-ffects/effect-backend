@@ -72,7 +72,16 @@ public interface AiClient {
     record FollowUp(String customerReply) {
     }
 
-    record Health(boolean available, String provider, String status, String db, String llm) {
+    /**
+     * AI 상태. ragStore는 RAG 벡터 저장소(pgvector, memory, unavailable: 사유, not_built),
+     * masking은 개인정보 마스킹 "모드/모델 상태"(예: on/loaded, on/missing)이며 확인하지 못하면 unknown.
+     */
+    record Health(boolean available, String provider, String status, String db, String llm,
+                  String ragStore, String masking) {
+        /** RAG·마스킹 상태를 확인하지 않는 응답 (목업, AI 미연결) */
+        public Health(boolean available, String provider, String status, String db, String llm) {
+            this(available, provider, status, db, llm, "unknown", "unknown");
+        }
     }
 
     record CaseRefreshRequest(String rmaId, String analysisId, String decision, OffsetDateTime decidedAt) {

@@ -11,6 +11,7 @@ import com.u1_2.effect.rma.domain.analysis.RmaAnalysisRepository.Update;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeParseException;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Profile;
@@ -42,6 +43,9 @@ public class RmaAnalysisPollingService {
     /** AI 응답 대기(최대 5초)보다 길게 잡아 조회 도중 다른 실행기가 같은 작업을 집지 않게 함 */
     static final int LEASE_SECONDS = 30;
 
+    /** AI가 작업을 끝낸 상태. 결과가 있으면 저장하고, 실패면 AI가 준 실패 사유를 그대로 남김 */
+    private static final Set<String> FINISHED_STATES = Set.of("SUCCEEDED", "PARTIAL", "FAILED");
+
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public void poll(String analysisId) {
         repository.claimDueAnalysis(analysisId, LEASE_SECONDS).ifPresent(this::pollPending);
@@ -68,12 +72,13 @@ public class RmaAnalysisPollingService {
             fail(pending, "ANALYSIS_LOST", "AI 서버에 기존 분석 작업이 없습니다.");
             return;
         }
-        if (pending.timedOut()) {
+        String state = response.path("status").asString("");
+        // 제한 시간 직전에 끝난 분석은 결과를 버리지 않음. 시간 초과는 아직 진행 중인 작업에만 적용함
+        if (pending.timedOut() && !FINISHED_STATES.contains(state)) {
             timeout(pending);
             return;
         }
 
-        String state = response.path("status").asString("");
         switch (state) {
             case "QUEUED", "RUNNING", "SUCCEEDED", "PARTIAL", "FAILED" -> {
                 try {

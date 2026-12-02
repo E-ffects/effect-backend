@@ -1,5 +1,6 @@
 package com.u1_2.effect.recurrence.application;
 
+import com.u1_2.effect.config.ai.CaseSourceChanged;
 import com.u1_2.effect.config.jwt.AuthUser;
 import com.u1_2.effect.global.exception.ApiException;
 import com.u1_2.effect.global.exception.AuthErrorCode;
@@ -19,6 +20,7 @@ import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
@@ -33,6 +35,8 @@ public class CorrectiveActionService {
     private final UserRepository users;
     private final JsonMapper jsonMapper;
     private final Clock appClock;
+    /** 대책이 새로 생기거나 시행되면 AI 사례 갱신을 요청함 (커밋 뒤 CaseSourceRefreshListener가 호출) */
+    private final ApplicationEventPublisher events;
 
     public CorrectiveActionDetailResponse get(String id, AuthUser user) {
         RoleAccess.require(user.role(), Role.QUALITY);
@@ -61,6 +65,7 @@ public class CorrectiveActionService {
         var selectedAt = now();
         validatePlan(plan, selectedAt);
         repository.create(id, investigationId, plan, selectedAt);
+        events.publishEvent(new CaseSourceChanged(CaseSourceChanged.CORRECTIVE_ACTION_CREATED));
         return response(find(id));
     }
 
@@ -88,6 +93,7 @@ public class CorrectiveActionService {
             throw new ApiException(CommonErrorCode.INVALID_INPUT);
         }
         repository.implement(id, implementedAt);
+        events.publishEvent(new CaseSourceChanged(CaseSourceChanged.CORRECTIVE_ACTION_IMPLEMENTED));
         return response(find(id));
     }
 

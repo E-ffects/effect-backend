@@ -209,6 +209,16 @@ class RmaDetailIntegrationTest {
                 INSERT INTO users (id, username, password, name, role, created_at, updated_at)
                 VALUES (1, 'recurrence-qa', 'unused', '품질 검토자', 'QUALITY', LOCALTIMESTAMP, LOCALTIMESTAMP)
                 """).update();
+        // 재발 여부는 원인을 승인하고 AI 재발 검토 결과가 있을 때만 확정함. 대책이 없어 recurrence_review 기록은 생략됨
+        jdbcClient.sql("""
+                UPDATE app.ai_analysis SET result_json = '{"recurrence_check": {"status": "RECURRENCE"}}'
+                WHERE analysis_id = 'ana-latest'
+                """).update();
+        jdbcClient.sql("""
+                UPDATE app.cause_decision SET approval_status = 'APPROVED',
+                    candidates_json = '[{"cause_code": "C1", "status": "ADOPTED"}]'
+                WHERE analysis_id = 'ana-latest'
+                """).update();
         decide("RMA-08927", "확산형 재발", Role.QUALITY)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.decision").value("확산형 재발"))
@@ -227,10 +237,31 @@ class RmaDetailIntegrationTest {
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-08927"));
 
-        decide("RMA-10611", "신규", Role.QUALITY).andExpect(status().isOk());
+        // 분석이 없는 접수는 확정할 수 없음
+        decide("RMA-10611", "신규", Role.QUALITY).andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("RECURRENCE_NOT_DECIDABLE"));
+    }
+
+    @Test
+    void 목록은_사람이_확정한_신규와_조치_전_생산품을_AI_상태보다_먼저_보여준다() throws Exception {
+        jdbcClient.sql("""
+                INSERT INTO users (id, username, password, name, role, created_at, updated_at)
+                VALUES (1, 'recurrence-qa', 'unused', '품질 검토자', 'QUALITY', LOCALTIMESTAMP, LOCALTIMESTAMP)
+                """).update();
+        // 화면 확정 경로와 별개로 목록 매핑만 확인하려고 판정을 직접 넣음
+        jdbcClient.sql("""
+                INSERT INTO app.rma_recurrence_decision (rma_id, decision, decided_by, decided_by_name, decided_at)
+                VALUES ('RMA-10611', 'NEW', 1, '품질 검토자', CURRENT_TIMESTAMP),
+                       ('RMA-08927', 'PRE_ACTION_PRODUCT', 1, '품질 검토자', CURRENT_TIMESTAMP)
+                """).update();
+
         mockMvc.perform(get("/api/rmas").contextPath("/api").param("q", "RMA-10611").param("recurrence", "NOT_APPLICABLE")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY)))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-10611"));
+        mockMvc.perform(get("/api/rmas").contextPath("/api").param("q", "RMA-08927")
+                        .param("recurrence", "PRE_ACTION_PRODUCT")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-08927"));
     }
 
     @Test

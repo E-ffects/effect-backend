@@ -34,7 +34,8 @@ public class RmaListRepository {
                        COALESCE(CASE rd.decision
                                    WHEN 'NEW' THEN 'NOT_APPLICABLE'
                                    WHEN 'RECURRENCE' THEN 'RECURRENCE'
-                                   WHEN 'SPREAD_RECURRENCE' THEN 'RECURRENCE' END,
+                                   WHEN 'SPREAD_RECURRENCE' THEN 'RECURRENCE'
+                                   WHEN 'PRE_ACTION_PRODUCT' THEN 'PRE_ACTION_PRODUCT' END,
                                 r.verdict, a.result_json #>> '{recurrence_check,status}') AS recurrence_verdict,
                        COALESCE((a.result_json #>> '{recurrence_check,same_lot_followup}')::boolean, FALSE) AS same_lot_followup
                 FROM pcb.rma_claim c
