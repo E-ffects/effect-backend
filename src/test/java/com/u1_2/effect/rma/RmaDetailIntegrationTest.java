@@ -204,7 +204,7 @@ class RmaDetailIntegrationTest {
     }
 
     @Test
-    void 재발_확정은_상세와_목록에_반영되고_다른_판정으로_덮어쓸_수_없다() throws Exception {
+    void 재발_확정은_상세와_목록에_반영되고_사유_없이_다른_판정으로_바꿀_수_없다() throws Exception {
         jdbcClient.sql("""
                 INSERT INTO users (id, username, password, name, role, created_at, updated_at)
                 VALUES (1, 'recurrence-qa', 'unused', '품질 검토자', 'QUALITY', LOCALTIMESTAMP, LOCALTIMESTAMP)
@@ -224,8 +224,9 @@ class RmaDetailIntegrationTest {
                 .andExpect(jsonPath("$.content.decision").value("확산형 재발"))
                 .andExpect(jsonPath("$.content.decided_at").value("2025-12-31T09:00:00+09:00"));
         decide("RMA-08927", "SPREAD_RECURRENCE", Role.QUALITY).andExpect(status().isOk());
-        decide("RMA-08927", "신규", Role.QUALITY).andExpect(status().isConflict())
-                .andExpect(jsonPath("$.code").value("RECURRENCE_ALREADY_DECIDED"));
+        // 확정한 값을 바꾸는 요청은 사유가 있어야 함. 사유가 없으면 기존 확정이 그대로 남음
+        decide("RMA-08927", "신규", Role.QUALITY).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("RECURRENCE_REASON_REQUIRED"));
         detail("RMA-08927", Role.QUALITY)
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.recurrence_decision").value("확산형 재발"))

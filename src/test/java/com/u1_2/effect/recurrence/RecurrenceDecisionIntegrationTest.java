@@ -25,7 +25,7 @@ import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 import tools.jackson.databind.json.JsonMapper;
 
-/** 재발 여부 확정 조건과 pcb.recurrence_review 기록 규칙 (AI 명세 3-3 "QA 재발 판정의 기록") */
+/** 재발 여부 확정·변경 조건과 pcb.recurrence_review 기록 규칙 (AI 명세 3-3 "QA 재발 판정의 기록") */
 @SpringBootTest(properties = "app.clock.fixed=2025-12-31T09:00:00+09:00")
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
@@ -103,6 +103,33 @@ class RecurrenceDecisionIntegrationTest {
     }
 
     @Test
+    void 확정한_재발_여부를_바꾸면_사유가_필요하고_기록은_덮어쓰지_않고_새_행으로_남긴다() throws Exception {
+        decide("RMA-REC", "RECURRENCE", null).andExpect(status().isOk());
+
+        decide("RMA-REC", "NEW", null).andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("RECURRENCE_REASON_REQUIRED"));
+        decide("RMA-REC", "NEW", "현장 확인 결과 대책 범위 밖 설비의 다른 불량").andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.decision").value("신규"));
+        // 바꾼 값을 다시 보내면 같은 판정으로 보고 기록을 늘리지 않음
+        decide("RMA-REC", "신규", null).andExpect(status().isOk());
+
+        assertThat(saved("RMA-REC")).containsEntry("decision", "NEW")
+                .containsEntry("reason", "현장 확인 결과 대책 범위 밖 설비의 다른 불량");
+        // 품목마다 처음 재발 행과 바꾼 신규 행이 남고, 시계가 같아도 바꾼 행이 1초 뒤라 최신으로 읽힘
+        assertThat(reviews("RMA-REC")).hasSize(4);
+        assertThat(latestVerdicts("RMA-REC")).containsExactly("NOT_RECURRENCE", "NOT_RECURRENCE");
+        assertThat(jdbcClient.sql("""
+                SELECT previous_decision || '>' || decision FROM app.rma_recurrence_decision_history
+                WHERE rma_id = 'RMA-REC' ORDER BY id
+                """).query(String.class).list()).containsExactly(null, "RECURRENCE>NEW");
+
+        // 다시 재발로 되돌리면 또 새 행이 붙고 최신 판정이 재발이 됨
+        decide("RMA-REC", "RECURRENCE", "추가 시료 분석에서 같은 원인 재현").andExpect(status().isOk());
+        assertThat(reviews("RMA-REC")).hasSize(6);
+        assertThat(latestVerdicts("RMA-REC")).containsExactly("RECURRENCE", "RECURRENCE");
+    }
+
+    @Test
     void 원인_판정_전이거나_분석이_없으면_확정할_수_없다() throws Exception {
         decide("RMA-WAIT", "재발", null).andExpect(status().isConflict())
                 .andExpect(jsonPath("$.code").value("RECURRENCE_NOT_DECIDABLE"));
@@ -128,6 +155,16 @@ class RecurrenceDecisionIntegrationTest {
                 SELECT r.* FROM pcb.recurrence_review r JOIN pcb.rma_item i USING (rma_item_id)
                 WHERE i.rma_id = :rmaId ORDER BY r.rma_item_id
                 """).param("rmaId", rmaId).query().listOfRows();
+    }
+
+    /** 읽는 쪽(대시보드·AI)과 같은 기준: (품목, 대책)별 reviewed_at이 가장 늦은 행 */
+    private List<String> latestVerdicts(String rmaId) {
+        return jdbcClient.sql("""
+                SELECT DISTINCT ON (r.rma_item_id, r.corrective_action_id) r.verdict
+                FROM pcb.recurrence_review r JOIN pcb.rma_item i USING (rma_item_id)
+                WHERE i.rma_id = :rmaId
+                ORDER BY r.rma_item_id, r.corrective_action_id, r.reviewed_at::timestamptz DESC
+                """).param("rmaId", rmaId).query(String.class).list();
     }
 
     private Map<String, Object> saved(String rmaId) {
