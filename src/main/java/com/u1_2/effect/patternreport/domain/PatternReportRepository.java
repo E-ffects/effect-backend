@@ -1,6 +1,7 @@
 package com.u1_2.effect.patternreport.domain;
 
 import com.u1_2.effect.global.dto.PageParameters;
+import com.u1_2.effect.global.time.DataCutoff;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -26,6 +27,7 @@ public class PatternReportRepository {
             (row, index) -> new Stored(HEADER_ROW.mapRow(row, index), row.getString("body"));
 
     private final JdbcClient jdbc;
+    private final DataCutoff dataCutoff;
 
     public Optional<Stored> find(long reportId) {
         return read("id = :reportId").param("reportId", reportId).query(STORED_ROW).optional();
@@ -64,9 +66,12 @@ public class PatternReportRepository {
     }
 
     private JdbcClient.StatementSpec history(String columns, String patternId, String tail) {
+        // 예전 기준일(2026-12-31) 설정에서 미래 날짜로 만들어진 보고서는 그날이 올 때까지 이력에서 숨김
         return jdbc.sql("SELECT " + columns + """
-                FROM app.pattern_report WHERE CAST(:patternId AS text) IS NULL OR pattern_id = :patternId
-                """ + tail).param("patternId", patternId);
+                FROM app.pattern_report
+                WHERE (CAST(:patternId AS text) IS NULL OR pattern_id = :patternId)
+                """ + "AND " + DataCutoff.known("generated_at") + "\n" + tail)
+                .param("patternId", patternId).param(DataCutoff.PARAM, dataCutoff.endOfToday());
     }
 
     public record Scope(String patternId, LocalDate from, LocalDate to, String product) {
