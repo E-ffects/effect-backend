@@ -92,10 +92,23 @@ public class PatternRepository {
 
     public List<EquipmentCount> findEquipment(Selection selection) {
         // 연결된 제조 Lot의 실제 공정 실행 기록을 사용함. 설비마다 같은 RMA는 한 번만 셈
+        // Lot은 모든 공정을 거치므로, 확정 원인의 공정이 있으면 그 공정 설비만 보여 줌. 없으면 전체 공정을 보여 줌
         return query(selection, SCOPED_CLAIMS + """
+                , cause_processes AS (
+                    SELECT DISTINCT a.process_id
+                    FROM items i
+                    JOIN pcb.claim_cause cc USING (rma_item_id)
+                    JOIN pcb.cause_assessment a USING (cause_assessment_id)
+                    WHERE cc.applicability IN ('APPLIES', 'APPLIES_PHOTO_ONLY')
+                      AND a.certainty_status = 'CONFIRMED' AND a.process_id IS NOT NULL
+                      AND a.approved_at::timestamptz < :end AND cc.decided_at::timestamptz < :end
+                      AND (CAST(:investigationId AS text) IS NULL OR a.investigation_id = :investigationId)
+                )
                 SELECT run.equipment_id, count(DISTINCT i.rma_id) AS count
                 FROM items i JOIN claims c USING (rma_id)
                 JOIN pcb.process_run run ON run.lot_id = i.lot_id AND run.ended_at::timestamptz <= c.opened_at
+                WHERE NOT EXISTS (SELECT 1 FROM cause_processes)
+                   OR run.process_id IN (SELECT process_id FROM cause_processes)
                 GROUP BY run.equipment_id ORDER BY count DESC, run.equipment_id
                 """).query(EquipmentCount.class).list();
     }

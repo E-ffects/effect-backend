@@ -27,6 +27,11 @@ public class AlertSourceRepository {
             ON CONFLICT (source_key) DO NOTHING
             """;
 
+    // 급증 기준: 최근 30일 5건 이상, 직전 30일보다 3건 이상 그리고 50% 이상 증가
+    static final int SPIKE_MIN_RECENT = 5;
+    static final int SPIKE_MIN_INCREASE = 3;
+    static final int SPIKE_MIN_INCREASE_PERCENT = 50;
+
     private final JdbcClient jdbcClient;
     private final Clock appClock;
 
@@ -162,20 +167,32 @@ public class AlertSourceRepository {
                 ), spikes AS (
                     SELECT (array_agg(rma_id ORDER BY opened_at DESC, rma_id DESC))[1] AS rma_id,
                            (array_agg(major_name ORDER BY opened_at DESC, rma_id DESC))[1] AS major_name,
-                           major_code, count(*) FILTER (WHERE opened_at >= :recentFrom)
-                               - count(*) FILTER (WHERE opened_at < :recentFrom) AS increase
+                           reported_part_no, major_code,
+                           count(*) FILTER (WHERE opened_at >= :recentFrom) AS recent,
+                           count(*) FILTER (WHERE opened_at < :recentFrom) AS previous
                     FROM classified
                     GROUP BY reported_part_no, major_code
+                ), increases AS (
+                    SELECT *, recent - previous AS increase FROM spikes
                 ), events AS (
-                    SELECT 'spike:' || rma_id || ':' || major_code AS source_key, :spikeType AS type, rma_id,
+                    -- 새 접수마다 알림이 쌓이지 않게 품번·대분류별로 서울 날짜당 한 번만 만듦
+                    SELECT 'spike:' || jsonb_build_array(reported_part_no, major_code, :today)::text AS source_key,
+                           :spikeType AS type, rma_id,
                            NULL::text AS corrective_action_id, CAST(:now AS timestamptz) AS event_at,
                            format('같은 품번과 불량 대분류(%%s) 접수가 직전 30일보다 %%s건 증가함',
                                   major_name, increase) AS reason,
                            '최근 30일 접수 추이와 불량 분류 확인' AS check_items, NULL::text AS pattern_id
-                    FROM spikes WHERE increase >= 3
+                    FROM increases
+                    -- 건수가 적은 품번의 작은 변동은 빼고, 최근 건수와 증가율이 모두 기준을 넘을 때만 급증으로 봄
+                    WHERE recent >= :minRecent AND increase >= :minIncrease
+                      AND increase * 100 >= previous * :minIncreasePercent
                 )
                 """.formatted(RmaHistoryOrder.SYMPTOM) + INSERT_EVENTS)
                 .param("spikeType", AlertType.SPIKE.label())
+                .param("today", KoreaTime.inSeoul(now).toLocalDate().toString())
+                .param("minRecent", SPIKE_MIN_RECENT)
+                .param("minIncrease", SPIKE_MIN_INCREASE)
+                .param("minIncreasePercent", SPIKE_MIN_INCREASE_PERCENT)
                 .param("now", now)
                 .param("recentFrom", period.start())
                 .param("baselineFrom", period.previousStart())
