@@ -93,6 +93,24 @@ class QualityDashboardIntegrationTest {
     }
 
     @Test
+    void 여러_제품에_걸친_조사는_가장_많은_제품을_대표로_보여주고_제품_수를_함께_반환한다() throws Exception {
+        // 가장 최근 접수는 다른 제품이어도 대표 제품은 기간 내 접수가 가장 많은 제품임
+        jdbc.sql("INSERT INTO pcb.rma_claim VALUES ('RMA-G', 'PCB-G', '2025-12-31T05:00:00+09:00')").update();
+        jdbc.sql("INSERT INTO pcb.investigation_claim VALUES ('INV-A', 'RMA-G', '2025-12-31T06:00:00+09:00')").update();
+        mvc.perform(request(Role.QUALITY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.priority[0].investigation_id").value("INV-A"))
+                .andExpect(jsonPath("$.content.priority[0].count").value(3))
+                .andExpect(jsonPath("$.content.priority[0].rma_id").value("RMA-G"))
+                .andExpect(jsonPath("$.content.priority[0].product").value("PCB-A"))
+                .andExpect(jsonPath("$.content.priority[0].product_count").value(2))
+                .andExpect(jsonPath("$.content.priority[0].defect_type").value("납땜"))
+                .andExpect(jsonPath("$.content.repeat_rank[0].product").value("PCB-A"))
+                .andExpect(jsonPath("$.content.repeat_rank[0].product_count").value(2))
+                .andExpect(jsonPath("$.content.priority[1].product_count").value(1));
+    }
+
+    @Test
     void 접수가_없는_기간은_빈_목록과_계산할_수_없는_비율을_반환한다() throws Exception {
         mvc.perform(request(Role.QUALITY).param("from", "2025-01-01").param("to", "2025-01-01"))
                 .andExpect(status().isOk())
