@@ -44,7 +44,8 @@ final class ChatActionPolicy {
                         && (PATHS.containsKey(a.path()) || RMA_CASE_PATH.matcher(a.path()).matches()))
                 .filter(a -> role == Role.QUALITY ? !a.path().startsWith("/cs/")
                         : !a.path().startsWith("/quality/"))
-                .map(a -> new Action(NAVIGATE, a.path(), query(a, role), a.summary()))
+                .map(a -> new Action(NAVIGATE, a.path(), query(a, role), a.summary(),
+                        a.auto() == null ? Boolean.TRUE : a.auto()))
                 .limit(3).toList();
     }
 
