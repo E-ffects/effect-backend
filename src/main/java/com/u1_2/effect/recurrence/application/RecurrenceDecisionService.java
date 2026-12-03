@@ -5,6 +5,7 @@ import com.u1_2.effect.global.exception.ApiException;
 import com.u1_2.effect.global.exception.AuthErrorCode;
 import com.u1_2.effect.global.exception.CommonErrorCode;
 import com.u1_2.effect.global.time.KoreaTime;
+import com.u1_2.effect.mlops.application.LangSmithFeedbackRecorder;
 import com.u1_2.effect.recurrence.domain.AiRecurrenceCheck;
 import com.u1_2.effect.recurrence.domain.RecurrenceDecision;
 import com.u1_2.effect.recurrence.domain.RecurrenceDecisionRepository;
@@ -49,6 +50,7 @@ public class RecurrenceDecisionService {
 
     private final RecurrenceDecisionRepository decisions;
     private final RecurrenceReviewRecorder reviewRecorder;
+    private final LangSmithFeedbackRecorder feedbackRecorder;
     private final RmaClaimRepository claims;
     private final RmaAnalysisRepository analyses;
     private final UserRepository users;
@@ -77,6 +79,7 @@ public class RecurrenceDecisionService {
         var row = new NewDecision(rmaId, decision, reviewer.getId(), reviewer.getName(), now, check.status(), reason);
         if (save(row, previous)) {
             reviewRecorder.record(rmaId, decision, check, analysis.adoptedCauseCode(), now);
+            feedbackRecorder.recordRecurrence(analysis.analysisId(), decision, check.status(), now);
         }
         var current = decisions.find(rmaId).orElseThrow(() -> new ApiException(CommonErrorCode.INTERNAL_ERROR));
         return respond(rmaId, current);
