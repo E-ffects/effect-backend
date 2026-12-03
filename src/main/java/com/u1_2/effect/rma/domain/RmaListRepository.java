@@ -77,7 +77,10 @@ public class RmaListRepository {
                        lower(concat_ws(' ', rma_id, customer_name, reported_part_no, major_name, minor_name))) > 0)
                   AND (CAST(:product AS text) IS NULL OR reported_part_no = :product)
                   AND (CAST(:defectType AS text) IS NULL OR major_name = :defectType)
-                  AND (CAST(:classification AS text) IS NULL OR classification_status = :classification)
+                  AND (CAST(:classification AS text) IS NULL
+                       OR (:classification = 'UNCLASSIFIED' AND (classification_status IS NULL OR classification_status = 'UNCLASSIFIED'))
+                       OR (:classification = 'CLASSIFIED' AND classification_status IN ('CLASSIFIED', 'SYNTHETIC_REFERENCE'))
+                       OR classification_status = :classification)
                   AND (CAST(:status AS text) IS NULL OR cs_status = :status)
                   AND (CAST(:severity AS integer) IS NULL OR severity = :severity)
                   AND (CAST(:recurrence AS text) IS NULL OR recurrence_verdict = :recurrence)
