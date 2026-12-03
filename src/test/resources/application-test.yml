@@ -12,3 +12,6 @@ app:
   alert:
     scheduling:
       enabled: false
+  mlops:
+    scheduling:
+      enabled: false

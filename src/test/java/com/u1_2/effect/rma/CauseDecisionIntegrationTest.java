@@ -227,6 +227,32 @@ class CauseDecisionIntegrationTest {
                         """.formatted(analysisId, outcome, candidates)));
     }
 
+    @Test
+    void 미리_골라_둔_1순위를_그대로_뒀는지_저장하고_보내지_않으면_비워_둔다() throws Exception {
+        String kept = seed("kept", "L3");
+        String unknown = seed("kept-unknown", "L3");
+        jdbc.sql("UPDATE app.ai_analysis SET langsmith_run_id = 'run-kept' WHERE analysis_id = 'ana-kept'").update();
+
+        mvc.perform(post("/api/rmas/{id}/cause-decision", kept).contextPath("/api")
+                        .header("Authorization", "Bearer " + jwt.createAccessToken(7L, Role.QUALITY))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"analysis_id":"ana-kept","decision":"APPROVED","kept_default":false,
+                                 "candidates":[{"cause_code":"OL_ETCH_RESIDUE","status":"ADOPTED"}]}
+                                """))
+                .andExpect(status().isOk());
+        decide(unknown, "ana-kept-unknown", "APPROVED", "OL_ETCH_RESIDUE", Role.QUALITY).andExpect(status().isOk());
+
+        assertThat(jdbc.sql("SELECT kept_default FROM app.cause_decision WHERE analysis_id = 'ana-kept'")
+                .query(Boolean.class).single()).isFalse();
+        assertThat(jdbc.sql("SELECT kept_default IS NULL FROM app.cause_decision WHERE analysis_id = 'ana-kept-unknown'")
+                .query(Boolean.class).single()).isTrue();
+        // 판정 저장과 같이 LangSmith 대기 기록이 남음(1순위 채택이라 틀린 사례 예제는 없음). 추적 ID 없는 분석은 없음
+        assertThat(jdbc.sql("SELECT item_key FROM app.langsmith_outbox WHERE run_id = 'run-kept' ORDER BY item_key")
+                .query(String.class).list())
+                .containsExactly("cause_top1_match", "cause_top3_match");
+    }
+
     private ResultActions analysis(String rmaId, Role role) throws Exception {
         return mvc.perform(get("/api/rmas/{id}/analysis", rmaId).contextPath("/api")
                 .header("Authorization", "Bearer " + jwt.createAccessToken(7L, role)));
