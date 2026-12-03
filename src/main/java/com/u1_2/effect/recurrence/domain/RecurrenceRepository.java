@@ -60,7 +60,10 @@ public class RecurrenceRepository {
                 SELECT a.corrective_action_id, a.investigation_id, i.title AS investigation_title,
                        a.action_role, a.action_category, a.description, a.owner_dept, a.cause_code,
                        a.selected_at::timestamptz AS selected_at, a.due_at::timestamptz AS due_at,
-                       %s AS implemented_at, a.verification_status,
+                       %s AS implemented_at,
+                       -- 확정 재발이 있으면 저장된 판정이 '효과있음'이어도 '효과없음'으로 보여 줌 (대시보드 효과율과 같은 기준)
+                       CASE WHEN a.verification_status = 'EFFECTIVE' AND coalesce(r.recurrence_count, 0) > 0
+                            THEN 'NOT_EFFECTIVE' ELSE a.verification_status END AS verification_status,
                        coalesce(r.recurrence_count, 0) AS recurrence_count
                 FROM pcb.corrective_action a
                 JOIN pcb.investigation i USING (investigation_id)

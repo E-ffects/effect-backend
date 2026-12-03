@@ -27,8 +27,8 @@ public class AlertRepository {
     private final DataCutoff dataCutoff;
 
     public List<Item> list(long userId, String type, boolean starred, Long afterId, int limit) {
-        // 커서 이후 조회는 오래된 신규 ID부터 읽고, 일반 목록은 미확인과 최근 알림을 우선함
-        String order = afterId == null ? "read, a.created_at DESC, a.id DESC" : "a.id";
+        // 커서 이후 조회는 오래된 신규 ID부터 읽고, 일반 목록은 확인 여부와 관계없이 최근 알림부터 보여 줌
+        String order = afterId == null ? "a.created_at DESC, a.id DESC" : "a.id";
         return forUser(ITEM + """
                 AND (CAST(:type AS text) IS NULL OR a.type = :type)
                 AND (:starred = false OR s.starred)

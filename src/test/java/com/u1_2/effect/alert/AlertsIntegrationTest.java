@@ -96,7 +96,13 @@ class AlertsIntegrationTest {
                        ('SPIKE-2', 'PCB-S', '2025-12-04T00:00:00+09:00'),
                        ('SPIKE-3', 'PCB-S', '2025-12-15T00:00:00+09:00'),
                        ('SPIKE-4', 'PCB-S', '2025-12-31T08:00:00+09:00'),
+                       ('SPIKE-5', 'PCB-S', '2025-12-10T00:00:00+09:00'),
                        ('SPIKE-FUTURE', 'PCB-S', '2025-12-31T11:00:00+09:00');
+                -- 직전 10건에서 13건으로 3건 늘었지만 증가율이 50%에 못 미쳐 급증이 아님
+                INSERT INTO pcb.rma_claim (rma_id, reported_part_no, opened_at)
+                SELECT 'SPIKE-T-' || n, 'PCB-T',
+                       CASE WHEN n <= 10 THEN '2025-11-15T00:00:00+09:00' ELSE '2025-12-15T00:00:00+09:00' END
+                FROM generate_series(1, 23) n;
                 INSERT INTO pcb.symptom_definition VALUES ('M1', 'MAJ', '전기적 불량'), ('M2', 'OTHER', '외관');
                 INSERT INTO pcb.rma_item SELECT 'ITEM-' || rma_id, rma_id FROM pcb.rma_claim WHERE rma_id LIKE 'SPIKE-%';
                 INSERT INTO pcb.symptom_assessment
@@ -112,7 +118,7 @@ class AlertsIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.items.length()").value(1))
                 .andExpect(jsonPath("$.content.items[0].rma_id").value("SPIKE-4"))
-                .andExpect(jsonPath("$.content.items[0].reason").value("같은 품번과 불량 대분류(전기적 불량) 접수가 직전 30일보다 3건 증가함"))
+                .andExpect(jsonPath("$.content.items[0].reason").value("같은 품번과 불량 대분류(전기적 불량) 접수가 직전 30일보다 4건 증가함"))
                 .andExpect(jsonPath("$.content.unread_by_type['급증']").value(1));
     }
 

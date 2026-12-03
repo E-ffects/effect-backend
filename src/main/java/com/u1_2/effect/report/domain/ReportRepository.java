@@ -1,6 +1,7 @@
 package com.u1_2.effect.report.domain;
 
 import com.u1_2.effect.global.dto.PageParameters;
+import com.u1_2.effect.global.time.DataCutoff;
 import com.u1_2.effect.rma.domain.RmaHistoryOrder;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -21,7 +22,11 @@ public class ReportRepository {
             generated_at, reviewed_by, reviewed_at
             """;
 
+    // 예전 기준일(2026-12-31) 설정에서 미래 날짜로 만들어진 보고서는 그날이 올 때까지 이력에서 숨김
+    private static final String VISIBLE = "WHERE " + DataCutoff.known("generated_at") + "\n";
+
     private final JdbcClient jdbcClient;
+    private final DataCutoff dataCutoff;
 
     public Optional<ClaimHeader> header(String rmaId) {
         return jdbcClient.sql("""
@@ -40,13 +45,16 @@ public class ReportRepository {
     public List<History> history(PageParameters page) {
         return jdbcClient.sql("SELECT " + REPORT_COLUMNS + """
                 FROM app.report
+                """ + VISIBLE + """
                 ORDER BY (reviewed_at IS NOT NULL), generated_at DESC, rma_id
                 LIMIT :size OFFSET :offset
-                """).param("size", page.size()).param("offset", page.offset()).query(this::historyRow).list();
+                """).param("size", page.size()).param("offset", page.offset())
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(this::historyRow).list();
     }
 
     public long count() {
-        return jdbcClient.sql("SELECT count(*) FROM app.report").query(Long.class).single();
+        return jdbcClient.sql("SELECT count(*) FROM app.report " + VISIBLE)
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(Long.class).single();
     }
 
     public Optional<Stored> find(String rmaId) {
