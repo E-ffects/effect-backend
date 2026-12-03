@@ -27,9 +27,9 @@ public class AlertSourceRepository {
             ON CONFLICT (source_key) DO NOTHING
             """;
 
-    // 급증 기준: 최근 30일 5건 이상, 직전 30일보다 3건 이상 그리고 50% 이상 증가
-    static final int SPIKE_MIN_RECENT = 5;
-    static final int SPIKE_MIN_INCREASE = 3;
+    // 급증 기준: 최근 30일 10건 이상, 직전 30일보다 5건 이상 그리고 50% 이상 증가
+    static final int SPIKE_MIN_RECENT = 10;
+    static final int SPIKE_MIN_INCREASE = 5;
     static final int SPIKE_MIN_INCREASE_PERCENT = 50;
 
     private final JdbcClient jdbcClient;
