@@ -59,8 +59,11 @@ public interface AiClient {
         }
     }
 
-    /** 화면을 움직이는 지시. type은 navigate(경로 + 쿼리)뿐이고 summary는 화면에 보일 한 줄 */
-    record ChatAction(String type, String path, Map<String, String> query, String summary) {
+    /** 화면을 움직이는 지시. type은 navigate(경로 + 쿼리)뿐이고 summary는 화면에 보일 한 줄, auto=false면 버튼 제안 */
+    record ChatAction(String type, String path, Map<String, String> query, String summary, Boolean auto) {
+        public ChatAction(String type, String path, Map<String, String> query, String summary) {
+            this(type, path, query, summary, null);
+        }
     }
 
     record ChatEvidence(String type, String rmaId, String label) {
