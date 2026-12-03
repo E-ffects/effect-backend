@@ -34,7 +34,6 @@ class AiQualityReportIntegrationTest {
                 INSERT INTO app.ai_quality_daily (day, source, cause_ranker, metric, hits, total, computed_at) VALUES
                 ('2026-11-30', 'DECISION', 'cause-lr-v6', 'cause_top1', 8, 10, now()),
                 ('2026-12-02', 'DECISION', 'cause-lr-v6', 'cause_top1', 9, 10, now()),
-                ('2026-12-02', 'DECISION', 'cause-lr-v6', 'cause_top1_direct', 3, 5, now()),
                 ('2026-12-01', 'HISTORY', 'cause-lr-v5', 'cause_top1', 45, 50, now()),
                 ('2026-12-01', 'ALL', 'cause-lr-v6', 'analysis_failed', 1, 40, now()),
                 -- 다음 주(12/7)는 이번 주 합계에 넣지 않고, 지난주(11/23)는 추이에만 나옴
@@ -67,7 +66,6 @@ class AiQualityReportIntegrationTest {
 
         assertThat(md).contains("2026-11-30 ~ 2026-12-06")
                 .contains("| DECISION | cause_top1 | 85.0% | 17/20 | -7.2%p |")
-                .contains("| DECISION | cause_top1_direct | 60.0% | 3/5 | -32.2%p |")
                 .contains("| ALL | analysis_failed | 2.5% | 1/40 |  |")
                 .contains("| 2026-11-23 | DECISION | 70.0% | 7/10 |")
                 .contains("| 2026-11-30 | DECISION | 85.0% | 17/20 |")

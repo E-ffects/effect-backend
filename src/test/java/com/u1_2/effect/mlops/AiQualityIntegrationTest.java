@@ -35,8 +35,6 @@ class AiQualityIntegrationTest {
         assertThat(metrics("2026-12-02", "DECISION")).containsExactlyInAnyOrderEntriesOf(Map.of(
                 "cause_top1", "1/2",          // RMA-1 일치, RMA-2는 2순위 채택
                 "cause_top3", "2/2",
-                "cause_top1_direct", "0/1",   // 그대로 승인한 RMA-1은 빼고 QA가 바꾼 RMA-2만
-                "cause_top3_direct", "1/1",
                 "recurrence_match", "1/2",    // 보류(RMA-3)는 분모에서 빠짐
                 "recurrence_pending", "1/3"));
     }

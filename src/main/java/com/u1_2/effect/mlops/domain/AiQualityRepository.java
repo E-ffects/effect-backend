@@ -48,7 +48,7 @@ public class AiQualityRepository {
                 WHERE an.analysis_state IN ('SUCCEEDED', 'PARTIAL')
             ), cause_decided AS (
                 SELECT 'DECISION'::text AS source, (d.decided_at AT TIME ZONE 'Asia/Seoul')::date AS day,
-                       r.cause_ranker, r.ai_top3, d.kept_default,
+                       r.cause_ranker, r.ai_top3,
                        (SELECT c ->> 'cause_code' FROM jsonb_array_elements(d.candidates_json) c
                         WHERE c ->> 'status' = 'ADOPTED' LIMIT 1) AS truth
                 FROM ranked r JOIN app.cause_decision d USING (analysis_id)
@@ -56,9 +56,9 @@ public class AiQualityRepository {
             ), cause_history AS (
                 %s
             ), cause_rows AS (
-                SELECT source, day, cause_ranker, truth, ai_top3, kept_default FROM cause_decided WHERE truth IS NOT NULL
+                SELECT source, day, cause_ranker, truth, ai_top3 FROM cause_decided WHERE truth IS NOT NULL
                 UNION ALL
-                SELECT source, day, cause_ranker, truth, ai_top3, NULL FROM cause_history
+                SELECT source, day, cause_ranker, truth, ai_top3 FROM cause_history
             ), recurrence_decided AS (
                 SELECT 'DECISION'::text AS source, (d.decided_at AT TIME ZONE 'Asia/Seoul')::date AS day,
                        COALESCE((SELECT a.cause_ranker FROM analyses a
@@ -79,13 +79,6 @@ public class AiQualityRepository {
                 UNION ALL
                 SELECT day, source, cause_ranker, 'cause_top3', count(*) FILTER (WHERE truth = ANY (ai_top3)), count(*)
                 FROM cause_rows GROUP BY day, source, cause_ranker
-                UNION ALL
-                -- QA가 미리 골라 둔 1순위를 바꾼 판정만. 그대로 승인한 건까지 세면 실제보다 높게 나옴
-                SELECT day, source, cause_ranker, 'cause_top1_direct', count(*) FILTER (WHERE ai_top3[1] = truth), count(*)
-                FROM cause_rows WHERE kept_default = false GROUP BY day, source, cause_ranker
-                UNION ALL
-                SELECT day, source, cause_ranker, 'cause_top3_direct', count(*) FILTER (WHERE truth = ANY (ai_top3)), count(*)
-                FROM cause_rows WHERE kept_default = false GROUP BY day, source, cause_ranker
                 UNION ALL
                 SELECT day, source, cause_ranker, 'recurrence_match', count(*) FILTER (WHERE ai = qa),
                        count(*) FILTER (WHERE ai <> 'PENDING_CAUSE_REVIEW')

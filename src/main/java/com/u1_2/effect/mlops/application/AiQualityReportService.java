@@ -23,7 +23,7 @@ public class AiQualityReportService {
 
     private static final int TREND_WEEKS = 4;
     private static final List<String> METRIC_ORDER = List.of(
-            "cause_top1", "cause_top1_direct", "cause_top3", "cause_top3_direct", "recurrence_match",
+            "cause_top1", "cause_top3", "recurrence_match",
             "recurrence_pending", "analysis_partial", "analysis_failed", "analysis_lost", "masking_unavailable");
 
     private final JdbcClient jdbcClient;
@@ -91,7 +91,7 @@ public class AiQualityReportService {
         md.append("# AI 운영 품질 주간 리포트 (").append(monday).append(" ~ ").append(end.minusDays(1)).append(")\n\n");
         md.append("- 기준선: 오프라인 평가 원인 1순위 ").append(percent(baselineCauseTop1)).append('\n');
         md.append("- 출처: DECISION = 운영 QA 판정, HISTORY = 운영 판정이 없는 반품의 pcb 과거 확정, ALL = 분석 실패율\n");
-        md.append("- `_direct` = 화면이 미리 고른 AI 1순위를 QA가 바꾼 판정만. 그대로 승인한 건까지 세면 실제보다 높게 나옴\n");
+        md.append("- 화면이 AI 1순위를 미리 골라 두어 운영 판정(DECISION) 수치는 실제보다 높을 수 있음. 편향 없는 값은 블라인드 표본 도입 뒤 따로 잼\n");
         md.append("- 알림 없음. 기준선이 몇 주 쌓이면 하락 기준을 정해 메신저 연동을 붙임\n\n");
 
         md.append("## 이번 주\n\n| 출처 | 지표 | 비율 | 건수 | 기준선 대비 |\n|---|---|---:|---:|---:|\n");
@@ -99,7 +99,7 @@ public class AiQualityReportService {
             md.append("| - | 데이터 없음 | | | |\n");
         }
         for (Row row : week) {
-            String diff = row.metric().startsWith("cause_top1") && row.total() > 0
+            String diff = row.metric().equals("cause_top1") && row.total() > 0
                     ? String.format(Locale.ROOT, "%+.1f%%p", (rate(row.hits(), row.total()) - baselineCauseTop1) * 100)
                     : "";
             md.append(String.format(Locale.ROOT, "| %s | %s | %s | %d/%d | %s |%n", row.source(), row.metric(),

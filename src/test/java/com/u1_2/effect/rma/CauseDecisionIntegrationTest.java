@@ -250,7 +250,7 @@ class CauseDecisionIntegrationTest {
         // 판정 저장과 같이 LangSmith 대기 기록이 남음(1순위 채택이라 틀린 사례 예제는 없음). 추적 ID 없는 분석은 없음
         assertThat(jdbc.sql("SELECT item_key FROM app.langsmith_outbox WHERE run_id = 'run-kept' ORDER BY item_key")
                 .query(String.class).list())
-                .containsExactly("cause_top1_match", "cause_top3_match", "qa_kept_default");
+                .containsExactly("cause_top1_match", "cause_top3_match");
     }
 
     private ResultActions analysis(String rmaId, Role role) throws Exception {
