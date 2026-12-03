@@ -57,8 +57,8 @@ public class RmaListService {
             throw invalidInput();
         }
         var filter = new Filter(request.q(), request.product(), request.defectType(), request.classification(),
-                request.status(), request.severity(), request.recurrence(), request.from(), request.to(),
-                request.overDays());
+                request.status(), request.severity(), request.recurrence(), request.investigation(), request.from(),
+                request.to(), request.overDays());
         return new Search(filter, sort);
     }
 

@@ -14,6 +14,7 @@ public record SearchRmaRequest(
         @Size(max = 50) String status,
         @Min(0) @Max(9) Integer severity,
         @Size(max = 50) String recurrence,
+        @Size(max = 50) String investigation,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
         @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to,
         @Min(0) Integer overDays,
