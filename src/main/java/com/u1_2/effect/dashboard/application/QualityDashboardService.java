@@ -49,7 +49,7 @@ public class QualityDashboardService {
         var repeats = ranked.stream().map(Ranked::investigation).filter(i -> i.count() >= 2)
                 .sorted(Comparator.comparingLong(Investigation::count).reversed()
                         .thenComparing(Investigation::investigationId))
-                .map(i -> new Repeat(i.investigationId(), i.title(), i.product(), i.defectType(), i.causeName(),
+                .map(i -> new Repeat(i.investigationId(), i.title(), i.product(), i.productCount(), i.defectType(), i.causeName(),
                         i.count(), i.previousCount(), i.rmaId()))
                 .toList();
         var kpis = new Kpis(
@@ -83,8 +83,8 @@ public class QualityDashboardService {
         var row = ranked.investigation();
         var breakdown = ranked.breakdown().stream()
                 .map(p -> new ScorePart(p.key(), p.label(), p.weight(), p.score(), p.detail())).toList();
-        return new Priority(row.investigationId(), row.title(), row.analysisLevel(), row.product(), row.defectType(),
-                row.count(), row.defectQty(), row.loss(), ranked.severity(), row.previousCount(), ranked.highRisk(),
+        return new Priority(row.investigationId(), row.title(), row.analysisLevel(), row.product(), row.productCount(),
+                row.defectType(), row.count(), row.defectQty(), row.loss(), ranked.severity(), row.previousCount(), ranked.highRisk(),
                 ranked.score(), ranked.urgency(), breakdown, row.rmaId(), row.evidence());
     }
 
