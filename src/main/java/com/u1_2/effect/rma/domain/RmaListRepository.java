@@ -48,7 +48,11 @@ public class RmaListRepository {
                     FROM pcb.rma_item GROUP BY rma_id
                 ) qty ON qty.rma_id = c.rma_id
                 LEFT JOIN (
-                    SELECT DISTINCT ON (ri.rma_id) ri.rma_id, d.major_name, d.minor_name, symptom.status
+                    SELECT DISTINCT ON (ri.rma_id) ri.rma_id, d.major_name, d.minor_name,
+                           CASE
+                               WHEN symptom.primary_label IN ('UNCLASSIFIED', 'INSUFFICIENT_INFO') THEN symptom.primary_label
+                               ELSE symptom.status
+                           END AS status
                     FROM pcb.rma_item ri
                     JOIN pcb.symptom_assessment symptom USING (rma_item_id)
                     JOIN pcb.symptom_definition d ON d.minor_code = symptom.primary_label
