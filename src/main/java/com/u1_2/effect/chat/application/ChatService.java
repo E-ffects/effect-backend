@@ -97,7 +97,7 @@ public class ChatService {
         var scope = request.scope().toScope();
         var askedAt = OffsetDateTime.now(appClock);
         // 권한·존재 확인이 먼저라 없는 RMA나 권한 없는 패턴으로는 대화가 만들어지지 않음
-        var context = enrichContext(providers.get(scope.type()).load(scope, user.role()), request.message(), user);
+        var context = enrichContext(providers.get(scope.type()).load(scope, user.role()), scope.type(), request.message(), user);
 
         boolean newThread = request.threadId() == null;
         UUID threadId = newThread ? UUID.randomUUID() : request.threadId();
@@ -128,15 +128,17 @@ public class ChatService {
         return threads.findOpen(user.id(), type, ChatScope.of(type, scopeId, null, null).id());
     }
 
-    /** 질문 유형에 맞는 실시간 요약(알림·불량 패턴·대시보드 KPI)을 문맥에 첨부해 어느 화면에서나 바로 답할 수 있게 함 */
-    private JsonNode enrichContext(JsonNode context, String message, AuthUser user) {
-        if (message == null || message.isBlank()) {
-            return context;
-        }
-        String m = message.toLowerCase();
-        boolean wantAlerts = user.role() == Role.QUALITY && isAlertQuery(m);
-        boolean wantPatterns = user.role() == Role.QUALITY && isPatternQuery(m);
-        boolean wantDashboard = isDashboardQuery(m);
+    /**
+     * GENERAL 범위에서는 어떤 자연어 표현("뭐 떴어?", "오늘 할 일 뭐야?", "알림 보자" 등)에도 답할 수 있도록
+     * 역할별 실시간 워크스페이스 요약(알림·불량 패턴·대시보드 KPI)을 항상 문맥에 첨부한다.
+     * RMA·PATTERN 범위에서는 관련 키워드가 있을 때만 추가로 첨부해 기존 상세 문맥을 방해하지 않는다.
+     */
+    private JsonNode enrichContext(JsonNode context, ChatScopeType scopeType, String message, AuthUser user) {
+        boolean isGeneral = scopeType == ChatScopeType.GENERAL;
+        String m = message == null ? "" : message.toLowerCase();
+        boolean wantAlerts = user.role() == Role.QUALITY && (isGeneral || isAlertQuery(m));
+        boolean wantPatterns = user.role() == Role.QUALITY && (isGeneral || isPatternQuery(m));
+        boolean wantDashboard = isGeneral || isDashboardQuery(m);
         if (!wantAlerts && !wantPatterns && !wantDashboard) {
             return context;
         }
