@@ -109,7 +109,8 @@ public class ChatService {
         }
         ChatReply reply = aiClient.chat(new AiClient.ChatRequest(threadId.toString(), user.role().name(),
                 new ChatScopeRef(scope.type().name(), scope.externalId()), request.message(), history, context,
-                request.page(), request.today()));
+                // 화면이 기준일을 보내지 않아도 AI가 데이터셋 기본 날짜 대신 서버 기준 서울 날짜를 쓰게 함
+                request.page(), request.today() != null ? request.today() : KoreaTime.today(appClock)));
 
         var answer = answer(reply, user.role());
         var answeredAt = OffsetDateTime.now(appClock);
