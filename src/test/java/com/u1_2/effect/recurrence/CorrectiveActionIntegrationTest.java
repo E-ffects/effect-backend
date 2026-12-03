@@ -1,5 +1,6 @@
 package com.u1_2.effect.recurrence;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
@@ -17,6 +18,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.jdbc.Sql;
 import org.springframework.test.web.servlet.MockMvc;
@@ -44,6 +46,7 @@ class CorrectiveActionIntegrationTest {
     @Autowired MockMvc mvc;
     @Autowired JwtProvider jwt;
     @Autowired JsonMapper json;
+    @Autowired JdbcClient jdbc;
 
     @Test
     void 조사에_한_번_등록하고_재요청과_기존_조회_API에_반영한다() throws Exception {
@@ -61,6 +64,33 @@ class CorrectiveActionIntegrationTest {
         mvc.perform(quality(get(ACTIONS)).param("investigation_id", "INV-A"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.total").value(3));
+    }
+
+    @Test
+    void 새_대책은_기존_최대_번호_다음의_CA_6자리_번호를_받고_UUID_번호도_계속_쓴다() throws Exception {
+        String legacy = "CA-2e73ac0e-937b-40b3-b98a-da6b5fec9cb6";
+        jdbc.sql("""
+                INSERT INTO pcb.corrective_action (corrective_action_id, investigation_id, action_role, action_category,
+                    description, owner_dept, cause_code, selected_at, due_at, implemented_at, verification_status)
+                VALUES ('CA-000052', 'INV-B', 'ESCAPE', 'INSPECTION', '데이터셋 대책', 'QA', NULL,
+                        '2025-12-20T10:00:00+09:00', '2026-01-20T10:00:00+09:00', NULL, 'IMPLEMENTING'),
+                       (:legacy, 'INV-B', 'ESCAPE', 'INSPECTION', '예전 UUID 대책', 'QA', NULL,
+                        '2025-12-21T10:00:00+09:00', '2026-01-20T10:00:00+09:00', NULL, 'IMPLEMENTING')
+                """).param("legacy", legacy).update();
+
+        String first = createId();
+        String second = idOf(mvc.perform(body(quality(post(INVESTIGATION)).header("Idempotency-Key", "plan-key-2"), PLAN))
+                .andExpect(status().isOk()));
+        assertThat(first).matches("CA-\\d{6}");
+        assertThat(second).matches("CA-\\d{6}");
+        assertThat(Long.parseLong(first.substring(3))).isGreaterThan(52);
+        assertThat(Long.parseLong(second.substring(3))).isEqualTo(Long.parseLong(first.substring(3)) + 1);
+        create(PLAN).andExpect(status().isOk()).andExpect(jsonPath("$.content.corrective_action_id").value(first));
+
+        mvc.perform(quality(get(ACTIONS + "/" + legacy)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.description").value("예전 UUID 대책"));
+        mvc.perform(body(quality(put(ACTIONS + "/" + legacy)), PLAN.replace("공정 개선", "UUID 대책 수정")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.description").value("UUID 대책 수정"));
     }
 
     @Test
@@ -104,9 +134,12 @@ class CorrectiveActionIntegrationTest {
     }
 
     private String createId() throws Exception {
-        var result = create(PLAN).andExpect(status().isOk())
-                .andExpect(jsonPath("$.content.verification_status").value("IMPLEMENTING")).andReturn();
-        return json.readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+        return idOf(create(PLAN).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.verification_status").value("IMPLEMENTING")));
+    }
+
+    private String idOf(ResultActions actions) throws Exception {
+        return json.readTree(actions.andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8))
                 .at("/content/corrective_action_id").asString();
     }
 
