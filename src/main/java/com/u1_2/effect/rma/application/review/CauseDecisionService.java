@@ -74,8 +74,7 @@ public class CauseDecisionService {
         if (confirmed) {
             saveConfirmedCause(rmaId, adopted, level, editor, request.comment(), now);
             // 같은 트랜잭션에 대기 기록만 남김. 전송은 LangSmithSenderJob이 커밋 뒤에 함
-            feedbackRecorder.recordCause(target.analysisId(), adopted.path("cause_code").stringValue(),
-                    request.keptDefault(), now);
+            feedbackRecorder.recordCause(target.analysisId(), adopted.path("cause_code").stringValue(), now);
             claimRepository.updateQaStatus(rmaId, "CAUSE_DECIDED");
         }
         return new RmaCauseDecisionResponse(rmaId, status, editor, now);

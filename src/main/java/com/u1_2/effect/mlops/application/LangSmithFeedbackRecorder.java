@@ -28,8 +28,11 @@ public class LangSmithFeedbackRecorder {
     private final LangSmithOutboxRepository repository;
     private final JsonMapper jsonMapper;
 
-    /** 원인 승인·확인 때. keptDefault가 null이면(화면이 보내지 않음) qa_kept_default는 보내지 않음 */
-    public void recordCause(String analysisId, String adoptedCause, Boolean keptDefault, OffsetDateTime decidedAt) {
+    /**
+     * 원인 승인·확인 때. qa_kept_default는 보내지 않음: 화면이 AI 1순위를 미리 골라 두어 "그대로 둠"과 "1순위 일치"가
+     * 거의 같은 사건이라 새 정보가 없음. 승인 편향은 블라인드 표본으로 따로 잼(mlops_design.md 3-4)
+     */
+    public void recordCause(String analysisId, String adoptedCause, OffsetDateTime decidedAt) {
         var run = repository.findRun(analysisId).orElse(null);
         if (run == null || run.runId() == null || adoptedCause == null) {
             return;
@@ -40,9 +43,6 @@ public class LangSmithFeedbackRecorder {
 
         feedback(run, "cause_top1_match", top1, comment, decidedAt);
         feedback(run, "cause_top3_match", top3.contains(adoptedCause), comment, decidedAt);
-        if (keptDefault != null) {
-            feedback(run, "qa_kept_default", keptDefault, comment, decidedAt);
-        }
         if (!top1) {
             missExample(run, adoptedCause, top3, decidedAt);
         }

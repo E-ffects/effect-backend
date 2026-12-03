@@ -59,12 +59,11 @@ class LangSmithFeedbackIntegrationTest {
     }
 
     @Test
-    void 원인_판정은_피드백_세_개와_틀린_사례_예제를_남긴다() {
-        recorder.recordCause("AN-1", "C2", false, DECIDED);
+    void 원인_판정은_피드백_두_개와_틀린_사례_예제를_남긴다() {
+        recorder.recordCause("AN-1", "C2", DECIDED);
 
         assertThat(scores()).containsExactlyInAnyOrderEntriesOf(Map.of(
-                "FEEDBACK:cause_top1_match", 0, "FEEDBACK:cause_top3_match", 1, "FEEDBACK:qa_kept_default", 0,
-                "EXAMPLE:effect-rma-cause-misses", -1));
+                "FEEDBACK:cause_top1_match", 0, "FEEDBACK:cause_top3_match", 1, "EXAMPLE:effect-rma-cause-misses", -1));
         var example = jsonMapper.readTree(jdbc.sql("""
                 SELECT payload::text FROM app.langsmith_outbox WHERE kind = 'EXAMPLE'
                 """).query(String.class).single());
@@ -78,13 +77,13 @@ class LangSmithFeedbackIntegrationTest {
 
     @Test
     void 판정을_고치면_같은_피드백을_다시_보낼_대상으로_바꾼다() {
-        recorder.recordCause("AN-1", "C2", null, DECIDED);
+        recorder.recordCause("AN-1", "C2", DECIDED);
         jdbc.sql("UPDATE app.langsmith_outbox SET status = 'SENT'").update();
 
-        recorder.recordCause("AN-1", "C1", null, DECIDED.plusHours(1));
+        recorder.recordCause("AN-1", "C1", DECIDED.plusHours(1));
 
-        // 화면이 kept_default를 보내지 않으면 그 키는 없음. 예제는 처음 틀렸을 때 것이 남음
-        assertThat(scores()).containsEntry("FEEDBACK:cause_top1_match", 1).doesNotContainKey("FEEDBACK:qa_kept_default");
+        // 예제는 처음 틀렸을 때 것이 남음
+        assertThat(scores()).containsEntry("FEEDBACK:cause_top1_match", 1);
         assertThat(jdbc.sql("SELECT count(*) FROM app.langsmith_outbox WHERE status = 'PENDING' AND kind = 'FEEDBACK'")
                 .query(Long.class).single()).isEqualTo(2);
     }
@@ -98,14 +97,14 @@ class LangSmithFeedbackIntegrationTest {
 
     @Test
     void 추적_ID가_없는_분석은_아무것도_남기지_않는다() {
-        recorder.recordCause("AN-2", "C9", false, DECIDED);
+        recorder.recordCause("AN-2", "C9", DECIDED);
 
         assertThat(scores()).isEmpty();
     }
 
     @Test
     void 보내면_SENT로_바꾸고_피드백_ID는_uuid5로_만든다() {
-        recorder.recordCause("AN-1", "C1", true, DECIDED);
+        recorder.recordCause("AN-1", "C1", DECIDED);
         LangSmithClient client = configuredClient();
 
         new LangSmithSenderJob(repository, client, jsonMapper).sendDue();
@@ -114,12 +113,12 @@ class LangSmithFeedbackIntegrationTest {
         verify(client).upsertFeedback(UUID.fromString("70777958-ab4f-587e-b7f0-9f44460740eb"), "run-1",
                 "cause_top1_match", 1, "adopted=C1 ai_top3=C1,C2,C3");
         verify(client, never()).addExample(anyString(), any(), any(), any(), any());
-        assertThat(statuses()).containsOnlyKeys("SENT").containsEntry("SENT", 3L);
+        assertThat(statuses()).containsOnlyKeys("SENT").containsEntry("SENT", 2L);
     }
 
     @Test
     void 일시_오류는_다시_보내고_고칠_수_없는_오류는_실패로_끝낸다() {
-        recorder.recordCause("AN-1", "C1", null, DECIDED);
+        recorder.recordCause("AN-1", "C1", DECIDED);
         LangSmithClient client = configuredClient();
         doThrow(new LangSmithException("LangSmith 503", true))
                 .when(client).upsertFeedback(any(), anyString(), eq("cause_top1_match"), anyInt(), anyString());
@@ -138,7 +137,7 @@ class LangSmithFeedbackIntegrationTest {
 
     @Test
     void API_키가_없으면_보내지_않고_기다린다() {
-        recorder.recordCause("AN-1", "C1", null, DECIDED);
+        recorder.recordCause("AN-1", "C1", DECIDED);
         LangSmithClient client = mock(LangSmithClient.class);
 
         new LangSmithSenderJob(repository, client, jsonMapper).sendDue();
