@@ -105,6 +105,34 @@ class RmaDetailIntegrationTest {
     }
 
     @Test
+    void 조사_조건은_기간_끝_전에_연결된_접수만_보여준다() throws Exception {
+        jdbcClient.sql("CREATE TABLE pcb.investigation_claim (investigation_id TEXT, rma_id TEXT, linked_at TEXT)").update();
+        // 중복 연결, 오늘 이후 연결, 다른 조사 연결이 섞여 있음
+        jdbcClient.sql("""
+                INSERT INTO pcb.investigation_claim VALUES
+                    ('INV-X', 'RMA-08927', '2025-12-01T09:00:00+09:00'),
+                    ('INV-X', 'RMA-08927', '2025-12-02T09:00:00+09:00'),
+                    ('INV-X', 'RMA-10611', '2025-12-31T10:00:00+09:00'),
+                    ('INV-X', 'RMA-00015', '2026-01-01T00:00:00+09:00'),
+                    ('INV-Y', 'RMA-00015', '2025-01-07T00:00:00+09:00')
+                """).update();
+        String token = "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY);
+        mockMvc.perform(get("/api/rmas").contextPath("/api").header(HttpHeaders.AUTHORIZATION, token)
+                        .param("investigation", "INV-X"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.total").value(2))
+                .andExpect(jsonPath("$.content.items[0].rma_id").value("RMA-10611"))
+                .andExpect(jsonPath("$.content.items[1].rma_id").value("RMA-08927"));
+        // 11월에 접수됐어도 기간 끝(11-30) 뒤에 조사에 연결됐으면 그 기간의 조사 건수에 들지 않음
+        mockMvc.perform(get("/api/rmas").contextPath("/api").header(HttpHeaders.AUTHORIZATION, token)
+                        .param("investigation", "INV-X").param("from", "2025-11-01").param("to", "2025-11-30"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.total").value(0));
+        mockMvc.perform(get("/api/rmas").contextPath("/api").header(HttpHeaders.AUTHORIZATION, token)
+                        .param("investigation", "INV-X").param("from", "2025-11-01").param("to", "2025-12-01"))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.total").value(1));
+    }
+
+    @Test
     void 목록의_open은_정렬된_페이지로_이동하며_필터로_숨긴_건도_구분한다() throws Exception {
         var request = get("/api/rmas").contextPath("/api")
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + jwtProvider.createAccessToken(1L, Role.QUALITY))

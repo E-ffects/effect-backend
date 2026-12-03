@@ -91,7 +91,7 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock ./gradlew bootRun
 
 - `content`의 `items`, `total`, `page`, `size`를 사용합니다. 기본값은 접수일 최신순, 1페이지, 30건이며 한 페이지에 최대 100건을 조회합니다. 한 접수에 품목이 여럿이면 `claimed_defect_qty`는 품목별 신고 수량의 합계입니다.
 - 목록 값은 `opened_at`(+09:00), `customer_name`, `reported_part_no`, `detection_stage`, `major_name`, `minor_name`, `classification_status`, `claimed_defect_qty`, `analysis_level`, `cs_status`, `analysis_state` 등을 사용합니다. `severity`, `qa_status`, `approval_status`, `recurrence_verdict`는 QUALITY에 제공하며, 값이 없는 항목은 생략합니다.
-- `q`는 RMA 번호·고객사·제품 번호·불량 분류 이름을 검색합니다. `product`는 `part_no`, `defectType`은 `major_name`, `classification`은 `classification_status`, `status`는 `cs_status` 값입니다. `from`·`to`는 서울 기준 접수일(양끝 포함), `overDays`는 미종료 접수의 최소 경과일입니다. QUALITY는 `severity`와 `recurrence`도 필터로 사용할 수 있습니다.
+- `q`는 RMA 번호·고객사·제품 번호·불량 분류 이름을 검색합니다. `product`는 `part_no`, `defectType`은 `major_name`, `classification`은 `classification_status`, `status`는 `cs_status` 값입니다. `from`·`to`는 서울 기준 접수일(양끝 포함), `overDays`는 미종료 접수의 최소 경과일입니다. QUALITY는 `severity`와 `recurrence`도 필터로 사용할 수 있습니다. `investigation`은 조사 번호로, 그 조사에 연결된 접수만 보여 줍니다. 연결 시각이 기간 끝(`to` 다음 날 0시, 없으면 오늘 끝) 전인 연결만 세므로, 같은 기간의 대시보드 `repeat_rank`·`priority`의 `count`와 건수가 같습니다.
 - `sort=opened_at:desc,reported_part_no:asc`처럼 여러 열을 정렬할 수 있습니다. `open=RMA-08927`을 주면 검색 조건에 포함된 해당 건의 페이지를 반환합니다. `open_found`는 검색 결과에 포함됐는지, `open_exists`는 접수 자체가 존재하는지를 나타냅니다.
 
 ### RMA CSV 다운로드
@@ -144,7 +144,7 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock ./gradlew bootRun
 - QUALITY 계정으로 `GET /api/dashboard/quality?from=2025-12-02&to=2025-12-31`을 호출합니다. 기간 규칙은 CS 대시보드와 같고, 비교 기준은 선택 기간 바로 앞의 같은 길이입니다.
 - `content.kpis`는 총 RMA, 반복 조사, 재발 의심, 추정 손실, 원인 확정률과 대책 효과율을 반환합니다. 추정 손실은 원장 발생일 기준입니다. 확정률·효과율에는 분자 `num`과 분모 `den`이 들어갑니다. 분모나 직전 값이 0이면 해당 비율 또는 증감률은 `null`입니다.
 - `defect_top5`의 `defect_type`은 목록의 `defectType` 필터에 바로 쓸 수 있는 불량 대분류입니다. `repeat_rank`는 기간 내 접수 2건 이상이 연결된 조사 목록입니다. `priority`는 조사별 가중 점수 상위 5건이며 손실 점수는 `pcb.loss_by_investigation.total_krw`로 계산합니다.
-- `repeat_rank`와 `priority` 항목은 `investigation_id`, 같은 값인 `pattern_id`, 대표 `rma_id`를 반환합니다. `pattern_id`로 불량 패턴 상세를, `rma_id`로 개별 케이스를 열 수 있습니다. `priority.evidence`에는 최신 근거 RMA가 최대 5건 들어갑니다.
+- `repeat_rank`와 `priority` 항목은 `investigation_id`, 같은 값인 `pattern_id`, 대표 `rma_id`를 반환합니다. `pattern_id`로 불량 패턴 상세를, `rma_id`로 개별 케이스를 열 수 있습니다. `priority.evidence`에는 최신 근거 RMA가 최대 5건 들어갑니다. `product`·`defect_type`은 조사에 연결된 기간 내 접수 중 가장 많은 제품·불량 유형(같으면 최근 접수 순)이고, `product_count`는 기간 내 서로 다른 제품 수입니다. 행에서 목록을 열 때는 `investigation=<investigation_id>`를 씁니다.
 - 위젯 배치는 QUALITY 계정별로 저장합니다. 조회 시 `content.layout`과 `content.default`를 받습니다. 저장 시 위젯 네 개의 `id`, `width`, `hidden`을 배열로 보내며 배열 순서가 표시 순서입니다.
 - 추이 API는 `from`부터 7일씩 `points`를 생성하며 접수가 없는 주는 0건을 반환합니다. 제품과 불량 대분류로 필터링할 수 있습니다. 필터 옵션은 `/api/meta`의 `products[].code`와 `defect_types`를 사용합니다. 대책 시행 표시는 QUALITY에 제공됩니다.
 

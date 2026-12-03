@@ -36,8 +36,8 @@ public record QualityDashboardResponse(
     }
 
     public record Repeat(
-            String investigationId, String title, String product, String defectType, String primaryCause,
-            long count, long prevCount, String rmaId
+            String investigationId, String title, String product, long productCount, String defectType,
+            String primaryCause, long count, long prevCount, String rmaId
     ) {
         @JsonProperty("pattern_id")
         public String patternId() {
@@ -46,8 +46,8 @@ public record QualityDashboardResponse(
     }
 
     public record Priority(
-            String investigationId, String title, String analysisLevel, String product, String defectType,
-            long count, long defectQty, long loss, String topSeverity, long prevCount, boolean highRisk,
+            String investigationId, String title, String analysisLevel, String product, long productCount,
+            String defectType, long count, long defectQty, long loss, String topSeverity, long prevCount, boolean highRisk,
             double score, String urgency, List<ScorePart> breakdown, String rmaId, List<String> evidence
     ) {
         @JsonProperty("pattern_id")

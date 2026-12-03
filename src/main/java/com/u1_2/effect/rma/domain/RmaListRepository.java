@@ -92,9 +92,21 @@ public class RmaListRepository {
                   AND (CAST(:to AS date) IS NULL OR (opened_at AT TIME ZONE 'Asia/Seoul')::date <= :to)
                   AND (CAST(:overDays AS integer) IS NULL OR (cs_status <> 'CLOSED' AND
                        CAST(:today AS date) - (opened_at AT TIME ZONE 'Asia/Seoul')::date >= :overDays))
+                  %s
             )
             """.formatted(RmaHistoryOrder.SYMPTOM, RmaHistoryOrder.TRIAGE, RmaHistoryOrder.ANALYSIS,
-                    DataCutoff.known("opened_at"));
+                    DataCutoff.known("opened_at"), "%s");
+
+    // 대시보드 조사 순위의 건수와 같도록 조회 기간 끝(없으면 오늘) 전에 연결된 접수만 조사에 포함함.
+    // 조사 조건이 없으면 조사 테이블을 읽지 않음
+    private static final String INVESTIGATION_CONDITION = """
+            AND rma_id IN (
+                SELECT ic.rma_id FROM pcb.investigation_claim ic
+                WHERE ic.investigation_id = :investigation
+                  AND CAST(ic.linked_at AS timestamptz) < LEAST(:%s,
+                      CAST(CAST(:to AS date) + 1 AS timestamp) AT TIME ZONE 'Asia/Seoul')
+            )
+            """.formatted(DataCutoff.PARAM);
 
     private final JdbcClient jdbcClient;
     private final DataCutoff dataCutoff;
@@ -135,7 +147,12 @@ public class RmaListRepository {
     }
 
     private JdbcClient.StatementSpec filteredClaims(String query, Filter filter, LocalDate today) {
-        return jdbcClient.sql(FILTERED_CLAIMS + query)
+        String investigation = filter.investigation() == null ? "" : INVESTIGATION_CONDITION;
+        var spec = jdbcClient.sql(FILTERED_CLAIMS.formatted(investigation) + query);
+        if (filter.investigation() != null) {
+            spec = spec.param("investigation", filter.investigation());
+        }
+        return spec
                 .param("q", filter.q()).param("product", filter.product()).param("defectType", filter.defectType())
                 .param("classification", filter.classification()).param("status", filter.status())
                 .param("severity", filter.severity()).param("recurrence", filter.recurrence())
@@ -166,7 +183,7 @@ public class RmaListRepository {
     // 검색 조건은 페이지 번호와 독립적임. 페이지를 옮겨도 같은 조건을 다시 사용함
     public record Filter(
             String q, String product, String defectType, String classification, String status, Integer severity,
-            String recurrence, LocalDate from, LocalDate to, Integer overDays
+            String recurrence, String investigation, LocalDate from, LocalDate to, Integer overDays
     ) {
     }
 
