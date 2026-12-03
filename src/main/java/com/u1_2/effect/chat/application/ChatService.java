@@ -1,5 +1,7 @@
 package com.u1_2.effect.chat.application;
 
+import com.u1_2.effect.alert.application.AlertService;
+import com.u1_2.effect.alert.presentation.dto.GetAlertsRequest;
 import com.u1_2.effect.chat.application.ChatThreadService.Answer;
 import com.u1_2.effect.chat.application.context.ChatContextProvider;
 import com.u1_2.effect.chat.domain.ChatErrorCode;
@@ -36,6 +38,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * 에이전트 패널 채팅. 문맥 준비 → AI 호출 → 저장 순서이고 AI를 기다리는 동안 DB 연결을 잡지 않음.
@@ -52,16 +57,20 @@ public class ChatService {
     private final ChatThreadService threads;
     private final ChatRateLimiter rateLimiter;
     private final ObjectProvider<AiClient> aiClients;
+    private final AlertService alertService;
+    private final JsonMapper jsonMapper;
     private final Clock appClock;
     private final int historySize;
 
     public ChatService(List<ChatContextProvider> providers, ChatThreadService threads, ChatRateLimiter rateLimiter,
-                       ObjectProvider<AiClient> aiClients, Clock appClock,
-                       @Value("${app.chat.history-size:10}") int historySize) {
+                       ObjectProvider<AiClient> aiClients, AlertService alertService, JsonMapper jsonMapper,
+                       Clock appClock, @Value("${app.chat.history-size:10}") int historySize) {
         providers.forEach(provider -> this.providers.put(provider.type(), provider));
         this.threads = threads;
         this.rateLimiter = rateLimiter;
         this.aiClients = aiClients;
+        this.alertService = alertService;
+        this.jsonMapper = jsonMapper;
         this.appClock = appClock;
         this.historySize = historySize;
     }
@@ -75,7 +84,7 @@ public class ChatService {
         var scope = request.scope().toScope();
         var askedAt = OffsetDateTime.now(appClock);
         // 권한·존재 확인이 먼저라 없는 RMA나 권한 없는 패턴으로는 대화가 만들어지지 않음
-        var context = providers.get(scope.type()).load(scope, user.role());
+        var context = attachAlertsIfNeeded(providers.get(scope.type()).load(scope, user.role()), request.message(), user);
 
         boolean newThread = request.threadId() == null;
         UUID threadId = newThread ? UUID.randomUUID() : request.threadId();
@@ -104,6 +113,52 @@ public class ChatService {
             throw new ApiException(CommonErrorCode.INVALID_INPUT);
         }
         return threads.findOpen(user.id(), type, ChatScope.of(type, scopeId, null, null).id());
+    }
+
+    /** 알림 관련 질문(QUALITY 전용)일 때 현재 미확인 알림 요약을 문맥에 첨부해 어느 화면에서나 바로 답할 수 있게 함 */
+    private JsonNode attachAlertsIfNeeded(JsonNode context, String message, AuthUser user) {
+        if (user.role() != Role.QUALITY || !isAlertQuery(message)) {
+            return context;
+        }
+        try {
+            var res = alertService.list(new GetAlertsRequest(null, 20, null, false), user);
+            var root = context instanceof ObjectNode obj ? obj.deepCopy() : jsonMapper.createObjectNode();
+            var alertNode = jsonMapper.createObjectNode();
+            alertNode.put("unread", res.unread());
+            alertNode.put("starred_count", res.starredCount());
+            var byType = jsonMapper.createObjectNode();
+            res.unreadByType().forEach((k, v) -> {
+                if (v != null && v > 0) {
+                    byType.put(k, v);
+                }
+            });
+            alertNode.set("unread_by_type", byType);
+            var recent = jsonMapper.createArrayNode();
+            res.items().stream().filter(i -> !i.read()).limit(5).forEach(i -> {
+                var item = jsonMapper.createObjectNode();
+                item.put("type", i.type());
+                if (i.rmaId() != null) item.put("rma_id", i.rmaId());
+                if (i.targetLabel() != null) item.put("target_label", i.targetLabel());
+                if (i.reason() != null) item.put("reason", i.reason());
+                if (i.checkItems() != null) item.put("check_items", i.checkItems());
+                if (i.createdAt() != null) item.put("created_at", i.createdAt().toString());
+                recent.add(item);
+            });
+            alertNode.set("recent_unread", recent);
+            root.set("alerts", alertNode);
+            return root;
+        } catch (Exception e) {
+            log.warn("failed to attach alerts to chat context for user={}", user.id(), e);
+            return context;
+        }
+    }
+
+    private static boolean isAlertQuery(String message) {
+        if (message == null) {
+            return false;
+        }
+        String m = message.toLowerCase();
+        return m.contains("알림") || m.contains("미확인") || m.contains("급증") || m.contains("알람");
     }
 
     /** warnings(LLM 실패, 근거 없는 수치 차단, RAG 미준비)는 화면에 안 보이고 로그로만 확인함 */
