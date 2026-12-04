@@ -22,6 +22,9 @@ public enum RmaErrorCode implements ErrorCode {
     ANALYSIS_REGISTERING(HttpStatus.CONFLICT, "ANALYSIS_REGISTERING", "같은 RMA의 분석 등록이 진행 중입니다. 잠시 후 다시 시도하세요."),
     ANALYSIS_MISMATCH(HttpStatus.BAD_REQUEST, "ANALYSIS_MISMATCH", "최신 완료 분석을 선택하세요."),
     TRIAGE_LOCKED(HttpStatus.CONFLICT, "TRIAGE_LOCKED", "원인 판정이 끝난 접수의 QA 판정을 수정할 수 없습니다."),
+    ANALYSIS_IN_PROGRESS(HttpStatus.CONFLICT, "ANALYSIS_IN_PROGRESS", "분석이 진행 중입니다. 분석이 끝난 뒤 분류를 수정하세요."),
+    CLASSIFICATION_UNCHANGED(HttpStatus.BAD_REQUEST, "CLASSIFICATION_UNCHANGED", "현재 분류와 다른 소분류를 선택하세요."),
+    CLASSIFICATION_NOT_ALLOWED(HttpStatus.CONFLICT, "CLASSIFICATION_NOT_ALLOWED", "분류와 QA 판정이 끝난 접수만 재분류할 수 있습니다."),
     LOT_NOT_FOUND(HttpStatus.BAD_REQUEST, "LOT_NOT_FOUND", "제품과 일치하는 생산 Lot을 찾을 수 없습니다."),
     RAW_TEXT_EMPTY(HttpStatus.BAD_REQUEST, "RAW_TEXT_EMPTY", "원문 파일에서 텍스트를 확인할 수 없습니다."),
     UNSUPPORTED_FILE(HttpStatus.BAD_REQUEST, "UNSUPPORTED_FILE", "지원하지 않는 첨부 형식 또는 크기입니다.");

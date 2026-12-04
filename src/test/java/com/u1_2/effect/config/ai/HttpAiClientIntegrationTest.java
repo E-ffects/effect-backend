@@ -279,6 +279,11 @@ class HttpAiClientIntegrationTest {
         var registered = aiClient.registerAnalysis(new AnalysisRequest("RMA-10610", "B", 3, true, "원문", 1));
         assertThat(registered.analysisId()).isEqualTo("ana-existing");
         assertThat(registered.pendingState()).isEqualTo("RUNNING");
+        // 재분류한 건은 재분류 시각을 as_of로 보냄
+        aiClient.registerAnalysis(new AnalysisRequest("RMA-10610", "B", 3, true, "원문", 1, "2025-12-31T09:00:00+09:00"));
+        assertThat(CALLS.stream().filter(call -> call.path().equals("/ai/v1/analyses")).toList().getLast().body())
+                .satisfies(body -> assertThat(jsonMapper.readTree(body).path("as_of").stringValue())
+                        .isEqualTo("2025-12-31T09:00:00+09:00"));
         assertThat(aiClient.getAnalysis("lost")).isEmpty();
         assertThat(aiClient.refreshCase(new CaseRefreshRequest("RMA-10610", "ana-existing", "APPROVED",
                 OffsetDateTime.parse("2025-12-31T09:00:00+09:00")))).isTrue();

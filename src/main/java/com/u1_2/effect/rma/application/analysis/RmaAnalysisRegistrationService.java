@@ -138,7 +138,9 @@ public class RmaAnalysisRegistrationService {
         AnalysisRegistration registration;
         try {
             registration = aiClient.registerAnalysis(
-                    new AnalysisRequest(rmaId, mode, topK, true, input.rawText(), input.claimedDefectQty()));
+                    // 품질관리자가 재분류했으면 재분류 시각 기준으로 분석해야 AI가 바뀐 소분류를 씀
+                    new AnalysisRequest(rmaId, mode, topK, true, input.rawText(), input.claimedDefectQty(),
+                            input.reclassifiedAt()));
         } catch (RuntimeException e) {
             repository.releaseRegistration(rmaId, leaseUntil);
             throw e;

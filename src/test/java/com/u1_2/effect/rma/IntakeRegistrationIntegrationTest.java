@@ -670,6 +670,71 @@ class IntakeRegistrationIntegrationTest {
     }
 
     @Test
+    void 품질관리자가_소분류를_재분류하면_이력을_남기고_그_유형으로_재분석한다() throws Exception {
+        jdbcClient.sql("""
+                INSERT INTO pcb.symptom_definition (minor_code, major_code, major_name, minor_name)
+                VALUES ('ELEC03', 'ELEC', '전기적 불량', '도통 불량') ON CONFLICT DO NOTHING
+                """).update();
+        var previous = seedApproval("api-reclassify", "L3", "REJECTED");
+        String rmaId = previous.rmaId();
+
+        reclassify(rmaId, Role.CS, "ELEC03", "도통 불량으로 확인").andExpect(status().isForbidden());
+        reclassify(rmaId, Role.QUALITY, "NOPE99", "없는 코드").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_INPUT"));
+        reclassify(rmaId, Role.QUALITY, "UNCLASSIFIED", "분류 불가").andExpect(status().isBadRequest());
+        reclassify(rmaId, Role.QUALITY, "ELEC02", "같은 코드").andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("CLASSIFICATION_UNCHANGED"));
+        reclassify(rmaId, Role.QUALITY, "ELEC03", " ").andExpect(status().isBadRequest());
+
+        var response = reclassify(rmaId, Role.QUALITY, "ELEC03", "X선 검사에서 도통 불량으로 확인")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.primary_label").value("ELEC03"))
+                .andExpect(jsonPath("$.content.intake_label").value("ELEC02"))
+                .andExpect(jsonPath("$.content.history[0].previous_code").value("ELEC02"))
+                .andExpect(jsonPath("$.content.history[0].minor_code").value("ELEC03"))
+                .andExpect(jsonPath("$.content.history[0].minor_name").value("도통 불량"))
+                .andExpect(jsonPath("$.content.history[0].reason").value("X선 검사에서 도통 불량으로 확인"))
+                .andExpect(jsonPath("$.content.history[0].decided_by").isNotEmpty())
+                .andExpect(jsonPath("$.content.analysis.analysis_state").value("QUEUED"))
+                .andReturn().getResponse();
+        String newAnalysis = jsonMapper.readTree(response.getContentAsByteArray()).at("/content/analysis/analysis_id")
+                .stringValue();
+        assertThat(newAnalysis).isNotEqualTo(previous.analysisId());
+
+        // AI가 읽는 분류 행 하나를 바꾸고 접수 라벨은 남김. 재분석은 재분류 시각을 기준 시각으로 보냄
+        var rows = jdbcClient.sql("""
+                SELECT s.primary_label, s.intake_label, s.status, s.reclassified_at
+                FROM pcb.symptom_assessment s JOIN pcb.rma_item i ON i.rma_item_id = s.rma_item_id
+                WHERE i.rma_id = :id
+                """).param("id", rmaId).query().listOfRows();
+        assertThat(rows).hasSize(1);
+        assertThat(rows.getFirst()).containsEntry("primary_label", "ELEC03").containsEntry("intake_label", "ELEC02")
+                .containsEntry("status", "CONFIRMED").containsEntry("reclassified_at", "2025-12-31T09:00:00+09:00");
+        var sent = org.mockito.ArgumentCaptor.forClass(com.u1_2.effect.config.ai.AiClient.AnalysisRequest.class);
+        org.mockito.Mockito.verify(aiClient, org.mockito.Mockito.atLeastOnce()).registerAnalysis(sent.capture());
+        assertThat(sent.getValue().asOf()).isEqualTo("2025-12-31T09:00:00+09:00");
+        mockMvc.perform(get("/api/rmas/{id}", rmaId).contextPath("/api").header("Authorization", token(Role.QUALITY)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.symptom.primary_label").value("ELEC03"));
+        mockMvc.perform(get("/api/rmas/{id}/classification", rmaId).contextPath("/api")
+                        .header("Authorization", token(Role.CS)))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.content.history.length()").value(1))
+                .andExpect(jsonPath("$.content.analysis").doesNotHaveJsonPath());
+
+        // 재분석이 진행 중이면 다시 바꿀 수 없고, 원인 판정이 끝난 접수도 바꿀 수 없음
+        reclassify(rmaId, Role.QUALITY, "ELEC02", "다시 쇼트로 확인").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("ANALYSIS_IN_PROGRESS"));
+        var approved = seedApproval("api-reclassify-locked", "L3", "APPROVED");
+        reclassify(approved.rmaId(), Role.QUALITY, "ELEC03", "도통 불량으로 확인").andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CAUSE_ALREADY_DECIDED"));
+    }
+
+    private ResultActions reclassify(String rmaId, Role role, String minorCode, String reason) throws Exception {
+        var body = jsonMapper.createObjectNode().put("minor_code", minorCode).put("reason", reason);
+        return mockMvc.perform(put("/api/rmas/{id}/classification", rmaId).contextPath("/api")
+                .header("Authorization", token(role)).contentType(MediaType.APPLICATION_JSON).content(body.toString()));
+    }
+
+    @Test
     void 품질관리자의_동시_재분석은_하나를_등록하고_원인_확정_뒤에는_막는다() throws Exception {
         var previous = seedApproval("api-reanalysis", "L3", "REJECTED");
         try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
