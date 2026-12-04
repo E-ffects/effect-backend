@@ -244,12 +244,16 @@ class AuthIntegrationTest {
     }
 
     @Test
-    void 로그아웃하면_Redis에서_삭제되고_쿠키가_만료되며_재발급할_수_없다() throws Exception {
+    void 로그아웃하면_Redis에서_삭제되고_쿠키가_만료되며_재발급할_수_없고_Access_Token도_거절된다() throws Exception {
         saveAccount(Role.QUALITY);
-        String refresh = refreshCookie(login("hong", "Passw0rd!"));
+        ResultActions loggedIn = login("hong", "Passw0rd!");
+        String refresh = refreshCookie(loggedIn);
+        String access = JsonPath.read(loggedIn.andReturn().getResponse().getContentAsString(), "$.content.token");
         Long userId = userRepository.findByUsername("hong").orElseThrow().getId();
+        me(access).andExpect(status().isOk());
 
-        mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, refresh)))
+        mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, refresh))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, Matchers.allOf(
@@ -258,6 +262,13 @@ class AuthIntegrationTest {
 
         assertThat(redisTemplate.hasKey("refresh:" + userId)).isFalse();
         reissue(refresh).andExpect(status().isUnauthorized());
+        me(access).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+    }
+
+    @Test
+    void 만료된_Access_Token을_헤더에_실어_로그아웃해도_200() throws Exception {
+        mockMvc.perform(post("/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + expiredAccessToken()))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -276,6 +287,10 @@ class AuthIntegrationTest {
         mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, oldRefresh)))
                 .andExpect(status().isOk());
         reissue(newRefresh).andExpect(status().isOk());
+    }
+
+    private ResultActions me(String accessToken) throws Exception {
+        return mockMvc.perform(get("/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken));
     }
 
     private ResultActions reissue(String refreshToken) throws Exception {

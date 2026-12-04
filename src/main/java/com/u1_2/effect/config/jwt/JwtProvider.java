@@ -61,7 +61,10 @@ public class JwtProvider {
             return new TokenClaims(
                     Long.valueOf(claims.getSubject()),
                     Role.valueOf(claims.get(CLAIM_ROLE, String.class)),
-                    TokenType.valueOf(claims.get(CLAIM_TYPE, String.class)));
+                    TokenType.valueOf(claims.get(CLAIM_TYPE, String.class)),
+                    claims.getId(),
+                    claims.getIssuedAt().toInstant(),
+                    claims.getExpiration().toInstant());
         } catch (IllegalArgumentException | NullPointerException e) {
             throw new JwtException("필수 클레임이 없거나 잘못되었습니다.", e);
         }
@@ -82,6 +85,6 @@ public class JwtProvider {
                 .expiration(Date.from(now.plus(ttl)));
     }
 
-    public record TokenClaims(Long userId, Role role, TokenType type) {
+    public record TokenClaims(Long userId, Role role, TokenType type, String id, Instant issuedAt, Instant expiresAt) {
     }
 }

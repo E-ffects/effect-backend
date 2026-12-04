@@ -1,5 +1,6 @@
 package com.u1_2.effect.user.application;
 
+import com.u1_2.effect.config.jwt.AccessTokenRevocations;
 import com.u1_2.effect.config.jwt.JwtProvider;
 import com.u1_2.effect.config.jwt.JwtProvider.TokenClaims;
 import com.u1_2.effect.config.jwt.RefreshTokenRepository;
@@ -27,6 +28,7 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtProvider jwtProvider;
     private final RefreshTokenRepository refreshTokenRepository;
+    private final AccessTokenRevocations accessTokenRevocations;
 
     public User getCurrentUser(Long userId) {
         // 토큰에서 확인한 사용자 번호로 최신 프로필 정보를 조회함
@@ -68,7 +70,11 @@ public class AuthService {
         return new SessionTokens(accessToken, refreshToken);
     }
 
-    public void logout(String refreshToken) {
+    /**
+     * Refresh Token은 저장소에서 지우고, Access Token은 남은 만료 시간 동안 거절한다.
+     */
+    public void logout(String refreshToken, String accessToken) {
+        revokeAccessToken(accessToken);
         if (refreshToken == null || refreshToken.isBlank()) {
             return;
         }
@@ -80,6 +86,21 @@ public class AuthService {
             }
         } catch (JwtException | IllegalArgumentException e) {
             log.debug("Logout with invalid refresh token: reason={}", e.getClass().getSimpleName());
+        }
+    }
+
+    private void revokeAccessToken(String accessToken) {
+        if (accessToken == null || accessToken.isBlank()) {
+            return;
+        }
+        try {
+            TokenClaims claims = jwtProvider.parse(accessToken);
+            if (claims.type() == TokenType.ACCESS) {
+                accessTokenRevocations.revoke(claims);
+            }
+        } catch (JwtException | IllegalArgumentException e) {
+            // 이미 만료됐거나 잘못된 토큰은 막을 필요가 없음
+            log.debug("Logout with invalid access token: reason={}", e.getClass().getSimpleName());
         }
     }
 
