@@ -23,7 +23,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 /**
  * Authorization: Bearer {accessToken} 검증.
  * - 만료: 401 TOKEN_EXPIRED
- * - 위조·형식 오류·Refresh 토큰 사용: 401 INVALID_TOKEN
+ * - 위조·형식 오류·Refresh 토큰 사용·로그아웃 등으로 무효화된 토큰: 401 INVALID_TOKEN
  */
 @Slf4j
 @RequiredArgsConstructor
@@ -31,6 +31,7 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
     private static final String BEARER_PREFIX = "Bearer ";
     private final JwtProvider jwtProvider;
+    private final AccessTokenRevocations accessTokenRevocations;
     private final ErrorResponseWriter errorResponseWriter;
     private final RequestMatcher publicAuthEndpoints;
 
@@ -64,6 +65,12 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
 
         if (claims.type() != TokenType.ACCESS) {
             log.warn("Non-access token used as access token: uri={}", request.getRequestURI());
+            errorResponseWriter.write(response, AuthErrorCode.INVALID_TOKEN);
+            return;
+        }
+
+        if (accessTokenRevocations.isRevoked(claims)) {
+            log.debug("Revoked access token: uri={}", request.getRequestURI());
             errorResponseWriter.write(response, AuthErrorCode.INVALID_TOKEN);
             return;
         }
