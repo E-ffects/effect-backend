@@ -108,6 +108,35 @@ class PatternReportIntegrationTest {
     }
 
     @Test
+    void 이력은_오늘_이후에_만든_보고서를_빼고_최신순으로_보여준다() throws Exception {
+        // 앱 시계는 2025-12-31 11:00(서울). 오늘 밤 보고서까지는 보이고 내일 0시 이후 보고서는 숨김
+        jdbc.sql("""
+                INSERT INTO app.pattern_report
+                    (pattern_id, scope_from, scope_to, title, generated_by, generated_at, content)
+                VALUES ('INV-CUTOFF', '2025-01-01', '2025-01-31', 'future', 1, '2026-12-31T10:00:00+09:00', '{}'),
+                       ('INV-CUTOFF', '2025-02-01', '2025-02-28', 'past', 1, '2025-12-30T09:00:00+09:00', '{}'),
+                       ('INV-CUTOFF', '2025-03-01', '2025-03-31', 'tonight', 1, '2025-12-31T23:59:00+09:00', '{}'),
+                       ('INV-CUTOFF', '2025-04-01', '2025-04-30', 'tomorrow', 1, '2026-01-01T00:00:00+09:00', '{}'),
+                       ('INV-CUTOFF', '2025-05-01', '2025-05-31', 'this-morning', 1, '2025-12-31T08:00:00+09:00', '{}')
+                """).update();
+        try {
+            mvc.perform(authorized(get(REPORTS), Role.QUALITY).param("pattern_id", "INV-CUTOFF"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.total").value(3))
+                    .andExpect(jsonPath("$.content.items.length()").value(3))
+                    .andExpect(jsonPath("$.content.items[0].title").value("tonight"))
+                    .andExpect(jsonPath("$.content.items[1].title").value("this-morning"))
+                    .andExpect(jsonPath("$.content.items[2].title").value("past"));
+            mvc.perform(authorized(get(REPORTS), Role.QUALITY).param("size", "100"))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.content.items[?(@.title == 'future')]").isEmpty())
+                    .andExpect(jsonPath("$.content.items[?(@.title == 'tomorrow')]").isEmpty());
+        } finally {
+            jdbc.sql("DELETE FROM app.pattern_report WHERE pattern_id = 'INV-CUTOFF'").update();
+        }
+    }
+
+    @Test
     void 품질_권한과_조회_범위를_확인한다() throws Exception {
         mvc.perform(get(REPORTS).contextPath("/api")).andExpect(status().isUnauthorized());
         mvc.perform(authorized(get(REPORTS), Role.CS)).andExpect(status().isForbidden());
