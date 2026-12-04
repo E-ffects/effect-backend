@@ -79,17 +79,18 @@ public class RmaCommunicationService {
 
         String messageId = "MSG-" + UUID.randomUUID();
         OffsetDateTime now = OffsetDateTime.now(appClock);
-        // 화면에서 보낸 회신 사실을 기록함. 원문과 작성자 기록은 같은 트랜잭션에 저장함
+        String stage = request.stage() == null ? null : request.stage().name();
+        // 화면에서 보낸 회신 사실과 회신 단계를 기록함. 원문과 작성자 기록은 같은 트랜잭션에 저장함
         repository.insertMessage(new NewMessage(messageId, rmaId, claim.customerId(), "customer", "CS",
                 request.messageText(), KoreaTime.formatPcbTime(now), request.source().name(), request.analysisId(),
-                authorId, now, null));
+                authorId, now, null, stage));
 
         String state = claim.csStatus();
         if ("OPEN".equals(state)) {
             state = "RESPONDED";
             claimRepository.updateCsStatus(rmaId, state);
         }
-        return new RmaCommunicationResponse(rmaId, messageId, state, now);
+        return new RmaCommunicationResponse(rmaId, messageId, state, now, stage);
     }
 
     public History findHistory(String rmaId, Role role) {
@@ -97,7 +98,7 @@ public class RmaCommunicationService {
         claimRepository.requireExists(rmaId);
         return new History(repository.findMessages(rmaId, role == Role.QUALITY).stream()
                 .map(row -> new Item(row.messageId(), row.audience(), row.authorRole(), row.authorName(),
-                        row.messageText(), KoreaTime.inSeoul(row.sentAt())))
+                        row.messageText(), KoreaTime.inSeoul(row.sentAt()), row.stage()))
                 .toList());
     }
 

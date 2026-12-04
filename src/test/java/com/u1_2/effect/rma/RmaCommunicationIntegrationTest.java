@@ -117,6 +117,30 @@ class RmaCommunicationIntegrationTest {
     }
 
     @Test
+    void 회신_단계를_저장하고_기록_순서와_관계없이_이력에_돌려준다() throws Exception {
+        String followUpOnly = seed("stage-follow-up", "TRIAGED", "L2");
+        recordStage(followUpOnly, "FOLLOW_UP").andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.stage").value("FOLLOW_UP"));
+        history(followUpOnly, Role.CS).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.items[0].stage").value("FOLLOW_UP"));
+
+        // 재질의를 먼저 기록하고 1차 회신을 나중에 기록해도 각자 저장한 단계로 내려줌
+        String requeryFirst = seed("stage-requery", "TRIAGED", "L2");
+        recordStage(requeryFirst, "REQUERY").andExpect(status().isOk());
+        recordStage(requeryFirst, "FIRST_REPLY").andExpect(status().isOk());
+        recordMessage(requeryFirst, MESSAGE, null, Role.CS).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.stage").doesNotExist());
+        assertThat(jdbc.sql("""
+                SELECT stage FROM app.communication_meta WHERE rma_id = :id
+                """).param("id", requeryFirst).query(String.class).list())
+                .containsExactlyInAnyOrder("REQUERY", "FIRST_REPLY", null);
+        history(requeryFirst, Role.CS).andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.items[*].stage", containsInAnyOrder("REQUERY", "FIRST_REPLY", null)));
+
+        recordStage(requeryFirst, "SECOND").andExpect(status().isBadRequest());
+    }
+
+    @Test
     void 회신_이력은_CS에는_고객_대화만_품질관리자에게는_내부_이력도_보여준다() throws Exception {
         String id = seed("history", "TRIAGED", "L2");
         jdbc.sql("""
@@ -253,6 +277,12 @@ class RmaCommunicationIntegrationTest {
         }
         return mvc.perform(post("/api/rmas/{id}/communications", rmaId).contextPath("/api")
                 .header("Authorization", token(role)).contentType(MediaType.APPLICATION_JSON).content(body.toString()));
+    }
+
+    private ResultActions recordStage(String rmaId, String stage) throws Exception {
+        var body = mapper.createObjectNode().put("message_text", MESSAGE).put("source", "MANUAL").put("stage", stage);
+        return mvc.perform(post("/api/rmas/{id}/communications", rmaId).contextPath("/api")
+                .header("Authorization", token(Role.CS)).contentType(MediaType.APPLICATION_JSON).content(body.toString()));
     }
 
     private ResultActions recordAction(String rmaId, String result, String type, int qty, Role role) throws Exception {
