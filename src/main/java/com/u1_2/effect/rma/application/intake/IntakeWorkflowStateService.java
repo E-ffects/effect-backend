@@ -71,7 +71,7 @@ public class IntakeWorkflowStateService {
         // 접수 상태와 받은 회신을 같은 트랜잭션에 저장한 뒤 AI를 호출함
         communicationRepository.insertMessage(new NewMessage("MSG-" + UUID.randomUUID(), rmaId,
                 claim.customerId(), "CS", "customer", messageText, KoreaTime.formatPcbTime(now),
-                "CUSTOMER_SUPPLEMENT", null, authorId, null, key));
+                "CUSTOMER_SUPPLEMENT", null, authorId, null, key, null));
         return true;
     }
 

@@ -28,7 +28,7 @@ public class RmaCommunicationRepository {
         return jdbcClient.sql("""
                 SELECT c.message_id, c.audience, c.author_role,
                        CASE WHEN c.author_role <> 'customer' THEN u.name END AS author_name,
-                       c.message_text, CAST(c.sent_at AS timestamptz) AS sent_at
+                       c.message_text, CAST(c.sent_at AS timestamptz) AS sent_at, meta.stage
                 FROM pcb.communication c
                 LEFT JOIN app.communication_meta meta ON meta.message_id = c.message_id
                 LEFT JOIN users u ON u.id = meta.author_user_id
@@ -45,9 +45,10 @@ public class RmaCommunicationRepository {
                 VALUES (:messageId, :rmaId, :customerId, :audience, :authorRole, :messageText, :sentAt)
                 """).paramSource(message).update();
         jdbcClient.sql("""
-                INSERT INTO app.communication_meta (message_id, rma_id, source, analysis_id, author_user_id, created_at, request_key)
+                INSERT INTO app.communication_meta (message_id, rma_id, source, analysis_id, author_user_id, created_at,
+                                                    request_key, stage)
                 VALUES (:messageId, :rmaId, :source, :analysisId, :authorUserId,
-                        COALESCE(:createdAt, clock_timestamp()), :requestKey)
+                        COALESCE(:createdAt, clock_timestamp()), :requestKey, :stage)
                 """).paramSource(message).update();
     }
 
@@ -86,11 +87,11 @@ public class RmaCommunicationRepository {
     }
 
     public record Message(String messageId, String audience, String authorRole, String authorName, String messageText,
-                          OffsetDateTime sentAt) {
+                          OffsetDateTime sentAt, String stage) {
     }
 
     public record NewMessage(String messageId, String rmaId, String customerId, String audience, String authorRole,
                              String messageText, String sentAt, String source, String analysisId, long authorUserId,
-                             OffsetDateTime createdAt, String requestKey) {
+                             OffsetDateTime createdAt, String requestKey, String stage) {
     }
 }
