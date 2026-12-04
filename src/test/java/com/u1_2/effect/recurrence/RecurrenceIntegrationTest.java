@@ -46,13 +46,33 @@ class RecurrenceIntegrationTest {
                 .andExpect(jsonPath("$.content.items[0].verification_status").value("IMPLEMENTING"))
                 .andExpect(jsonPath("$.content.items[1].corrective_action_id").value("CA-01"))
                 .andExpect(jsonPath("$.content.items[1].implemented_at").value("2025-12-10T00:00:00+09:00"))
-                .andExpect(jsonPath("$.content.items[1].recurrence_count").value(2));
+                .andExpect(jsonPath("$.content.items[1].recurrence_count").value(2))
+                .andExpect(jsonPath("$.content.items[1].verification_status").value("NOT_EFFECTIVE"));
 
         mvc.perform(quality(ACTIONS).param("investigation_id", "INV-A").param("page", "2").param("size", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content.total").value(2))
                 .andExpect(jsonPath("$.content.items.length()").value(1))
                 .andExpect(jsonPath("$.content.items[0].corrective_action_id").value("CA-01"));
+    }
+
+    @Test
+    void 대책_상태와_검증_지표는_오늘까지_기록된_판정만_쓴다() throws Exception {
+        // 데이터셋의 미래 판정(효과있음)은 아직 내려지지 않은 것으로 보고 시행 후 '모니터링'으로 보여 줌
+        jdbc.sql("UPDATE pcb.effectiveness_check SET result = 'EFFECTIVE', checked_at = '2026-01-05T10:00:00+09:00' "
+                + "WHERE check_id = 'CHK-01'").update();
+        jdbc.sql("UPDATE pcb.corrective_action SET verification_status = 'EFFECTIVE' WHERE corrective_action_id = 'CA-01'")
+                .update();
+
+        mvc.perform(quality(ACTIONS).param("investigation_id", "INV-A"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.items[1].corrective_action_id").value("CA-01"))
+                .andExpect(jsonPath("$.content.items[1].verification_status").value("MONITORING"));
+
+        mvc.perform(quality(ACTIONS + "/CA-01/trend"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.checks.length()").value(1))
+                .andExpect(jsonPath("$.content.checks[0].metric").value("적용 Lot 비율"));
     }
 
     @Test

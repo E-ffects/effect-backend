@@ -61,14 +61,17 @@ public class RecurrenceRepository {
                        a.action_role, a.action_category, a.description, a.owner_dept, a.cause_code,
                        a.selected_at::timestamptz AS selected_at, a.due_at::timestamptz AS due_at,
                        %s AS implemented_at,
-                       -- 확정 재발이 있으면 저장된 판정이 '효과있음'이어도 '효과없음'으로 보여 줌 (대시보드 효과율과 같은 기준)
-                       CASE WHEN a.verification_status = 'EFFECTIVE' AND coalesce(r.recurrence_count, 0) > 0
-                            THEN 'NOT_EFFECTIVE' ELSE a.verification_status END AS verification_status,
+                       -- 오늘까지 기록된 효과 검증 결과로 보여 주고, 확정 재발이 있으면 '효과있음'이어도 '효과없음'으로 보여 줌
+                       -- (대시보드 효과율과 같은 기준)
+                       CASE WHEN s.status = 'EFFECTIVE' AND coalesce(r.recurrence_count, 0) > 0
+                            THEN 'NOT_EFFECTIVE' ELSE s.status END AS verification_status,
                        coalesce(r.recurrence_count, 0) AS recurrence_count
                 FROM pcb.corrective_action a
                 JOIN pcb.investigation i USING (investigation_id)
                 LEFT JOIN recurrence_counts r USING (corrective_action_id)
-                """.formatted(DataCutoff.knownOrNull("a.implemented_at")) + ACTION_FILTER + """
+                CROSS JOIN LATERAL (SELECT %s AS status) s
+                """.formatted(DataCutoff.knownOrNull("a.implemented_at"), ActionStatusSql.asOf("a", DataCutoff.PARAM))
+                + ACTION_FILTER + """
                 ORDER BY (a.implemented_at IS NULL) DESC, a.implemented_at::timestamptz DESC,
                          a.selected_at::timestamptz DESC, a.corrective_action_id
                 LIMIT :size OFFSET :offset
@@ -95,9 +98,11 @@ public class RecurrenceRepository {
                        window_from::timestamptz AS window_from, window_to::timestamptz AS window_to, result,
                        checked_at::timestamptz AS checked_at
                 FROM pcb.effectiveness_check
-                WHERE corrective_action_id = :actionId
+                -- 검증 중(판정 시각 없음)인 지표는 보여 주고, 판정 시각이 오늘 이후인 기록(데이터셋의 미래 판정)은 뺌
+                WHERE corrective_action_id = :actionId AND (checked_at IS NULL OR %s)
                 ORDER BY window_from::timestamptz, window_to::timestamptz, check_id
-                """).param("actionId", actionId).query(EffectCheck.class).list();
+                """.formatted(DataCutoff.known("checked_at"))).param("actionId", actionId)
+                .param(DataCutoff.PARAM, dataCutoff.endOfToday()).query(EffectCheck.class).list();
     }
 
     public List<Review> findReviews(String actionId, String verdict, PageParameters page) {

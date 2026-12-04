@@ -1,5 +1,6 @@
 package com.u1_2.effect.pattern.domain;
 
+import com.u1_2.effect.recurrence.domain.ActionStatusSql;
 import com.u1_2.effect.rma.domain.RmaHistoryOrder;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -115,12 +116,13 @@ public class PatternRepository {
 
     public List<Action> findActions(Selection selection) {
         return query(selection, """
-                SELECT corrective_action_id, action_category, description, verification_status,
+                SELECT corrective_action_id, action_category, description,
+                       %s AS verification_status,
                        implemented_at::timestamptz AS implemented_at
-                FROM pcb.corrective_action
+                FROM pcb.corrective_action a
                 WHERE investigation_id = :investigationId AND selected_at::timestamptz < :end
                 ORDER BY selected_at::timestamptz DESC, corrective_action_id
-                """).query(Action.class).list();
+                """.formatted(ActionStatusSql.asOf("a", "end"))).query(Action.class).list();
     }
 
     private JdbcClient.StatementSpec query(Selection selection, String sql) {
