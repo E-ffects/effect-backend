@@ -49,6 +49,8 @@ jwt:
   access-token-ttl: 30m
   refresh-token-ttl: 7d
   cookie-secure: true
+  # 교체된 직전 Refresh Token을 이 시간 동안은 정상 경합으로 보고 받아 줌. 지나서 다시 오면 재사용으로 보고 세션 전부 폐기
+  refresh-reuse-grace: 10s
 
 ai:
   mode: ${AI_MODE:mock}
