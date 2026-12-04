@@ -48,7 +48,10 @@ public class RmaAnalysisRepository {
                         WHERE ri.rma_id = c.rma_id) AS claimed_defect_qty,
                        EXISTS (SELECT 1 FROM pcb.qa_triage t WHERE t.rma_id = c.rma_id) AS triaged,
                        EXISTS (SELECT 1 FROM app.cause_decision d WHERE d.rma_id = c.rma_id
-                               AND d.approval_status IN ('APPROVED', 'CONFIRMED')) AS decision_finalized
+                               AND d.approval_status IN ('APPROVED', 'CONFIRMED')) AS decision_finalized,
+                       (SELECT MAX(s.reclassified_at) FROM pcb.symptom_assessment s
+                        JOIN pcb.rma_item ri ON ri.rma_item_id = s.rma_item_id
+                        WHERE ri.rma_id = c.rma_id) AS reclassified_at
                 FROM pcb.rma_claim c LEFT JOIN app.intake i ON i.rma_id = c.rma_id
                 WHERE c.rma_id = :rmaId
                 """).param("rmaId", rmaId).query(ReanalysisInput.class).optional();
@@ -182,8 +185,9 @@ public class RmaAnalysisRepository {
     public record Pending(String analysisId, String rmaId, boolean timedOut, OffsetDateTime claimedUntil) {
     }
 
+    /** reclassifiedAt은 품질관리자가 마지막으로 재분류한 PCB 시각. 재분류하지 않았으면 null */
     public record ReanalysisInput(String rawText, String intakeState, long claimedDefectQty, boolean triaged,
-                                  boolean decisionFinalized) {
+                                  boolean decisionFinalized, String reclassifiedAt) {
     }
 
     public record ActiveAnalysis(String analysisId, String analysisState) {
