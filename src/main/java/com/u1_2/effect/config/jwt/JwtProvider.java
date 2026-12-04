@@ -16,13 +16,14 @@ import org.springframework.stereotype.Component;
 
 /**
  * JWT 발급·검증.
- * 클레임: sub = userId, role = QUALITY|CS, type = ACCESS|REFRESH
+ * 클레임: jti = 토큰 ID, sub = userId, role = QUALITY|CS, type = ACCESS|REFRESH, sid = 로그인 세션 ID(Refresh만)
  */
 @Component
 public class JwtProvider {
 
     private static final String CLAIM_ROLE = "role";
     private static final String CLAIM_TYPE = "type";
+    private static final String CLAIM_SESSION = "sid";
 
     private final SecretKey key;
     private final JwtProperties properties;
@@ -36,8 +37,10 @@ public class JwtProvider {
         return create(userId, role, TokenType.ACCESS, properties.accessTokenTtl());
     }
 
-    public String createRefreshToken(Long userId, Role role) {
-        return create(userId, role, TokenType.REFRESH, properties.refreshTokenTtl());
+    public String createRefreshToken(Long userId, Role role, String sessionId) {
+        return token(String.valueOf(userId), role.name(), TokenType.REFRESH, properties.refreshTokenTtl())
+                .claim(CLAIM_SESSION, sessionId)
+                .signWith(key).compact();
     }
 
     public String createServiceAccessToken() {
@@ -63,6 +66,7 @@ public class JwtProvider {
                     Role.valueOf(claims.get(CLAIM_ROLE, String.class)),
                     TokenType.valueOf(claims.get(CLAIM_TYPE, String.class)),
                     claims.getId(),
+                    claims.get(CLAIM_SESSION, String.class),
                     claims.getIssuedAt().toInstant(),
                     claims.getExpiration().toInstant());
         } catch (IllegalArgumentException | NullPointerException e) {
@@ -85,6 +89,11 @@ public class JwtProvider {
                 .expiration(Date.from(now.plus(ttl)));
     }
 
-    public record TokenClaims(Long userId, Role role, TokenType type, String id, Instant issuedAt, Instant expiresAt) {
+    /**
+     * @param sessionId Refresh Token의 로그인 세션 ID. Access Token과 이전 형식 Refresh Token은 null
+     */
+    public record TokenClaims(
+            Long userId, Role role, TokenType type, String id, String sessionId, Instant issuedAt, Instant expiresAt
+    ) {
     }
 }
