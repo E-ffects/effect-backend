@@ -8,7 +8,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.u1_2.effect.TestcontainersConfiguration;
 import com.u1_2.effect.config.jwt.JwtProvider;
+import com.u1_2.effect.pattern.domain.PatternRepository.Selection;
+import com.u1_2.effect.patternreport.domain.PatternReportSourceRepository;
 import com.u1_2.effect.user.domain.Role;
+import java.time.OffsetDateTime;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,6 +46,21 @@ class PatternReportIntegrationTest {
     @Autowired JwtProvider jwt;
     @Autowired JdbcClient jdbc;
     @Autowired JsonMapper json;
+    @Autowired PatternReportSourceRepository sources;
+
+    @Test
+    void 보고서_대책_상태는_기간_끝까지_기록된_효과_검증으로_정한다() {
+        // ACT-A: 12-03 시행, 12-10 효과있음, 01-01 효과없음. 저장된 최종 판정(EFFECTIVE)은 쓰지 않음
+        assertThat(actionStatus("2025-12-05T00:00:00+09:00")).isEqualTo("MONITORING");
+        assertThat(actionStatus("2025-12-11T00:00:00+09:00")).isEqualTo("EFFECTIVE");
+        assertThat(actionStatus("2026-01-02T00:00:00+09:00")).isEqualTo("NOT_EFFECTIVE");
+    }
+
+    private String actionStatus(String end) {
+        var selection = new Selection(OffsetDateTime.parse("2025-12-01T00:00:00+09:00"), OffsetDateTime.parse(end),
+                null, "INV-A");
+        return sources.actions(selection).getFirst().verificationStatus();
+    }
 
     @Test
     void 패턴_보고서는_중복_없이_저장하고_부서마다_다른_근거를_보여준다() throws Exception {

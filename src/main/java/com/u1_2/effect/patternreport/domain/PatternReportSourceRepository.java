@@ -10,6 +10,7 @@ import com.u1_2.effect.patternreport.domain.PatternReportBody.Measurement;
 import com.u1_2.effect.patternreport.domain.PatternReportBody.MonthCount;
 import com.u1_2.effect.patternreport.domain.PatternReportBody.ProcessObservation;
 import com.u1_2.effect.patternreport.domain.PatternReportBody.ProductCount;
+import com.u1_2.effect.recurrence.domain.ActionStatusSql;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.util.List;
@@ -122,11 +123,12 @@ public class PatternReportSourceRepository {
                 SELECT corrective_action_id AS action_id, owner_dept AS department, description,
                        due_at::timestamptz AS due_at,
                        CASE WHEN implemented_at::timestamptz < :end THEN implemented_at::timestamptz END AS implemented_at,
-                       verification_status
-                FROM pcb.corrective_action
+                       -- 데이터셋에 미리 들어 있는 최종 판정 대신 기간 끝까지 기록된 효과 검증 결과로 보여 줌 (대책 이력 화면과 같은 기준)
+                       %s AS verification_status
+                FROM pcb.corrective_action a
                 WHERE investigation_id = :investigationId AND selected_at::timestamptz < :end
                 ORDER BY selected_at::timestamptz, corrective_action_id
-                """).query(ActionRow.class).list();
+                """.formatted(ActionStatusSql.asOf("a", "end"))).query(ActionRow.class).list();
     }
 
     public List<ActionCheck> checks(Selection selection) {
