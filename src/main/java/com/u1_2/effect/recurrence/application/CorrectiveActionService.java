@@ -89,7 +89,8 @@ public class CorrectiveActionService {
             return response(current);
         }
         requireWritable(current);
-        if (implementedAt.isBefore(current.selectedAt()) || implementedAt.isAfter(now())) {
+        // 화면은 날짜만 고르므로(그날 0시) 등록일과는 날짜로 비교함. 미래 시각은 그대로 막음
+        if (beforeDay(implementedAt, current.selectedAt()) || implementedAt.isAfter(now())) {
             throw new ApiException(CommonErrorCode.INVALID_INPUT);
         }
         repository.implement(id, implementedAt);
@@ -115,7 +116,7 @@ public class CorrectiveActionService {
     }
 
     private void validatePlan(CorrectiveActionPlan plan, OffsetDateTime selectedAt) {
-        if (plan.dueAt().isBefore(selectedAt) || !repository.codesExist(plan)) {
+        if (beforeDay(plan.dueAt(), selectedAt) || !repository.codesExist(plan)) {
             throw new ApiException(CommonErrorCode.INVALID_INPUT);
         }
     }
@@ -143,6 +144,11 @@ public class CorrectiveActionService {
                 detail.actionCategory(), detail.description(), detail.ownerDept(), detail.causeCode(), detail.escapeCode(),
                 KoreaTime.inSeoul(detail.selectedAt()), KoreaTime.inSeoul(detail.dueAt()), KoreaTime.inSeoul(detail.implementedAt()),
                 detail.verificationStatus(), jsonMapper.readTree(detail.scope()));
+    }
+
+    // 서울 날짜 기준으로 value가 base보다 앞선 날인지 확인함
+    private static boolean beforeDay(OffsetDateTime value, OffsetDateTime base) {
+        return KoreaTime.inSeoul(value).toLocalDate().isBefore(KoreaTime.inSeoul(base).toLocalDate());
     }
 
     private OffsetDateTime now() {
