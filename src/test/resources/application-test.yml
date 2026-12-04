@@ -9,6 +9,9 @@ jwt:
   secret: test-only-secret-0123456789-abcdefghijklmnop
 
 app:
+  # 접수 API 응답에서 분류·판정 결과를 바로 확인하도록 테스트는 같은 스레드에서 처리함
+  intake:
+    async: false
   alert:
     scheduling:
       enabled: false

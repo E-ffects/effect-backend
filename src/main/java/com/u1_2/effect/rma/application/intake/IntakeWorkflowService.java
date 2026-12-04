@@ -22,6 +22,7 @@ import org.springframework.util.StringUtils;
 
 /**
  * 접수 저장 이후 분류 → QA 판정 → 분석 등록을 이어감. 단계마다 저장된 상태로 응답함.
+ * 신규 접수와 보충 회신은 저장 직후 PROCESSING 상태로 응답하고 AI 처리는 요청 밖에서 이어감.
  */
 @Slf4j
 @Service
@@ -37,13 +38,15 @@ public class IntakeWorkflowService {
     private final IntakeResponseQuery responseQuery;
     private final AiClient aiClient;
     private final RmaAnalysisRegistrationService analysisRegistrationService;
+    private final IntakeTaskRunner taskRunner;
 
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public RmaIntakeResponse create(IntakeRegistrationService.Registration request, AuthUser user, String key) {
-        // 접수 저장을 먼저 커밋하고 새 접수일 때만 AI를 호출함
+        // 접수 저장을 먼저 커밋하고 새 접수일 때만 AI 처리를 시작함. AI 응답을 기다리지 않고 번호를 돌려줌
         var registration = registrationService.register(request, user, key);
         if (registration.created()) {
-            processSavedIntake(registration.rmaId());
+            String rmaId = registration.rmaId();
+            taskRunner.run(() -> processSavedIntake(rmaId));
         }
         return responseQuery.find(registration.rmaId());
     }
@@ -52,7 +55,7 @@ public class IntakeWorkflowService {
     public RmaIntakeResponse reply(String rmaId, String messageText, AuthUser user, String key) {
         RoleAccess.require(user.role(), Role.CS);
         if (stateService.beginReply(rmaId, messageText, user, StringUtils.hasText(key) ? key.strip() : null)) {
-            processSavedIntake(rmaId);
+            taskRunner.run(() -> processSavedIntake(rmaId));
         }
         return responseQuery.find(rmaId);
     }
