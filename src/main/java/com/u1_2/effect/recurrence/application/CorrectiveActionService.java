@@ -18,6 +18,7 @@ import com.u1_2.effect.user.domain.UserRepository;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.Locale;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.ApplicationEventPublisher;
@@ -51,7 +52,7 @@ public class CorrectiveActionService {
         var plan = toPlan(request);
         var actor = users.findByIdOrThrow(user.id(), AuthErrorCode.INVALID_TOKEN);
         String requestKey = StringUtils.hasText(key) ? key.strip() : UUID.randomUUID().toString();
-        String id = "CA-" + UUID.randomUUID();
+        String id = String.format(Locale.ROOT, "CA-%06d", nextNumber());
         var payload = jsonMapper.createObjectNode().put("investigation_id", investigationId);
         payload.set("plan", jsonMapper.valueToTree(plan));
         String serialized = payload.toString();
@@ -129,6 +130,17 @@ public class CorrectiveActionService {
         return new CorrectiveActionPlan(request.actionRole(), request.actionCategory(), request.description().strip(),
                 request.ownerDept().strip(), optional(request.causeCode()), optional(request.escapeCode()),
                 canonical(request.dueAt()), scope);
+    }
+
+    private long nextNumber() {
+        long number = repository.nextNumber();
+        long issued = repository.maxIssuedNumber();
+        if (number > issued) {
+            return number;
+        }
+        // PCB 원본을 다시 적재해 시퀀스가 뒤처진 경우에만 기존 최대 번호로 앞당긴 뒤 다시 발급함
+        repository.advanceNumberSequence(issued);
+        return repository.nextNumber();
     }
 
     private Detail find(String id) {

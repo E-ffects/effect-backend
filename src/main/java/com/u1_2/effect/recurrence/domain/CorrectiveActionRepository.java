@@ -86,6 +86,26 @@ public class CorrectiveActionRepository {
                 """).param("id", id).param("implementedAt", KoreaTime.formatPcbTime(implementedAt)).update();
     }
 
+    public long nextNumber() {
+        return jdbcClient.sql("SELECT nextval('app.corrective_action_number_seq')").query(Long.class).single();
+    }
+
+    public long maxIssuedNumber() {
+        // 기존 CA-숫자 번호 중 가장 큰 값. UUID 형식으로 만든 예전 번호는 빼고 봄
+        return jdbcClient.sql("""
+                SELECT COALESCE(MAX(SUBSTRING(corrective_action_id FROM 4)::BIGINT), 0)
+                FROM pcb.corrective_action WHERE corrective_action_id ~ '^CA-[0-9]{1,18}$'
+                """).query(Long.class).single();
+    }
+
+    public void advanceNumberSequence(long issued) {
+        // PCB 원본을 다시 적재하면 시퀀스가 기존 번호보다 뒤처질 수 있어 앞당김. 다른 요청이 더 앞당겼으면 그대로 둠
+        jdbcClient.sql("""
+                SELECT setval('app.corrective_action_number_seq',
+                              GREATEST((SELECT last_value FROM app.corrective_action_number_seq), :issued))
+                """).param("issued", issued).query(Long.class).single();
+    }
+
     public boolean reserve(long userId, String key, String actionId, String payload) {
         // 등록 예약과 원본 대책을 같은 트랜잭션에서 저장함. 실패하면 둘 다 롤백됨
         return registration("""
