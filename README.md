@@ -1,13 +1,13 @@
 # E!ffect RMA Backend
 
-PCB 반품(RMA)을 접수하고, 품질 판정과 원인분석 결과를 조회하는 Spring 백엔드입니다. 이 브랜치는 **Spring API v6**와 **PCB RMA 데이터 v5**를 기준으로 합니다. Vue는 Spring의 `/api`를 호출합니다. 로컬에서는 Spring이 목업 AI를 사용합니다.
+PCB 반품(RMA)을 접수하고, 품질 판정과 원인분석 결과를 조회하는 Spring 백엔드입니다. 이 브랜치는 **Spring API v6**와 **PCB RMA 데이터 v6**를 기준으로 합니다. Vue는 Spring의 `/api`를 호출합니다. 로컬에서는 Spring이 목업 AI를 사용합니다.
 
 ## 실행 환경
 
 - Java 25와 저장소에 포함된 Gradle Wrapper
 - Docker 및 Docker Compose
-- PCB RMA v5 전체 SQLite 원본 `pcb_rma.sqlite`
-- 원본을 적재할 때 Python 3, PostgreSQL 클라이언트 `psql`, [effect-ai의 PostgreSQL 적재 도구](https://github.com/E-ffects/effect-ai/tree/def68f47febcbba9a16de7dfb0c9887e13c67da5/db/postgres)
+- PCB RMA v6 전체 SQLite 원본 `pcb_rma_v6.sqlite`
+- 원본을 적재할 때 Python 3, PostgreSQL 클라이언트 `psql`, [effect-ai의 PostgreSQL 적재 도구](https://github.com/E-ffects/effect-ai/tree/main/db/postgres)
 
 ## 로컬에서 실행
 
@@ -18,14 +18,14 @@ docker compose up -d
 cp src/main/resources/application-local.example.yml src/main/resources/application-local.yml
 ```
 
-팀에서 공유한 PCB v5 원본을 **빈 로컬 DB에 최초 한 번** 적재합니다. 아래에서 `EFFECT_AI_DIR`, `PCB_V5_SQLITE`는 각 로컬 경로를 가리킵니다. 이미 v5가 적재된 DB라면 건수를 확인하고 바로 Spring을 실행하면 됩니다.
+팀에서 공유한 PCB v6 원본을 **빈 로컬 DB에 최초 한 번** 적재합니다. 아래에서 `EFFECT_AI_DIR`, `PCB_V6_SQLITE`는 각 로컬 경로를 가리킵니다. 이미 v6가 적재된 DB라면 건수를 확인하고 바로 Spring을 실행하면 됩니다.
 
 ```sh
 EFFECT_AI_DIR=/path/to/effect-ai
-PCB_V5_SQLITE=/path/to/pcb_rma.sqlite
+PCB_V6_SQLITE=/path/to/pcb_rma_v6.sqlite
 PCB_PG_PACKAGE="$(mktemp -d)"
 
-python3 "$EFFECT_AI_DIR/db/postgres/build.py" "$PCB_V5_SQLITE" "$PCB_PG_PACKAGE" --schema pcb
+python3 "$EFFECT_AI_DIR/db/postgres/build.py" "$PCB_V6_SQLITE" "$PCB_PG_PACKAGE" --schema pcb
 (
   cd "$PCB_PG_PACKAGE"
   psql 'postgresql://effect@localhost:5433/effect' -v ON_ERROR_STOP=1 -f load.sql
@@ -33,18 +33,21 @@ python3 "$EFFECT_AI_DIR/db/postgres/build.py" "$PCB_V5_SQLITE" "$PCB_PG_PACKAGE"
 psql 'postgresql://effect@localhost:5433/effect' -c 'SELECT COUNT(*) FROM pcb.rma_claim;'
 ```
 
-v5 원본 건수는 **10,610건**입니다. `pcb`에는 원본과 접수·품목·QA 판정이 들어가고, Flyway가 관리하는 `app`에는 접수 상태·첨부 메타데이터·분석 및 판정 이력이 들어갑니다. 도구가 생성한 적재 스크립트는 빈 스키마 기준입니다.
+v6 원본 건수는 **10,610건**입니다. v6는 v5의 날짜를 1년 뒤로 옮긴 데이터로 2026-01 ~ 12월 접수를 담고, 접수 ID는 v5와 같습니다. `pcb`에는 원본과 접수·품목·QA 판정이 들어가고, Flyway가 관리하는 `app`에는 접수 상태·첨부 메타데이터·분석 및 판정 이력이 들어갑니다. 도구가 생성한 적재 스크립트는 빈 스키마 기준입니다.
 
-공용 DB의 원본 접수·계정 권한과 재적재 전후의 신규 접수 보존은 [PostgreSQL v5 점검 절차](docs/POSTGRES_V5.md)를 사용합니다.
+공용 DB의 원본 접수·계정 권한과 재적재 전후의 신규 접수 보존은 [PostgreSQL 점검 절차](docs/POSTGRES_V5.md)를 사용합니다. 접수 ID가 같아 v6에도 그대로 씁니다.
+
+로컬 프로필은 업무 시각을 `2025-12-31T09:00:00+09:00`로 고정합니다. 화면은 업무 시각 이후의 기록을 숨기므로(`DataCutoff`) v6 데이터를 볼 때는 `APP_CLOCK_FIXED`로 v6 기준 시점을 지정합니다.
 
 ```sh
-SPRING_PROFILES_ACTIVE=local AI_MODE=mock ./gradlew bootRun
+SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09:00 ./gradlew bootRun
 ```
 
 - API 기준 주소는 `http://localhost:8000/api`입니다.
 - Swagger UI는 `http://localhost:8000/api/swagger-ui/index.html`입니다.
 - 로컬 첨부는 `./storage/attachments/{rma_id}/`에 저장합니다.
-- 로컬 업무 시각은 `app.clock.fixed` 기준인 `2025-12-31T09:00:00+09:00`입니다. 분석 조회 간격은 실제 경과 시간으로 계산합니다.
+- 로컬 업무 시각은 `app.clock.fixed`(환경 변수 `APP_CLOCK_FIXED`)를 따르며 기본값은 `2025-12-31T09:00:00+09:00`입니다. 분석 조회 간격은 실제 경과 시간으로 계산합니다.
+- 처리방안 정책 버전 `app.service-action.policy-version`의 기본값은 v6용 `B2B-QA-2026`입니다. v5 데이터를 쓰면 `APP_SERVICE_ACTION_POLICY_VERSION=B2B-QA-2025`를 지정합니다.
 
 ## 관련 코드 위치
 
@@ -151,7 +154,7 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock ./gradlew bootRun
 ### 반복 불량 패턴
 
 - QUALITY 계정은 `GET /api/patterns?product=PCB-ECU6-A1`로 선택 기간에 접수 두 건 이상이 연결된 조사를 조회합니다. `content.patterns`에 순위, `content.causes`에 확정 원인 분포를 받습니다. 기본 기간은 서울 기준 최근 90일입니다.
-- `GET /api/patterns/{patternId}`에서 해당 조사의 근거 RMA, 제조 Lot·설비, 연결 대책과 선택 기간의 원장 손실을 조회합니다. `pattern_id`는 v5의 `investigation_id`입니다. 공정 실행 이력은 근거 RMA의 Lot에서 확인합니다.
+- `GET /api/patterns/{patternId}`에서 해당 조사의 근거 RMA, 제조 Lot·설비, 연결 대책과 선택 기간의 원장 손실을 조회합니다. `pattern_id`는 PCB 데이터의 `investigation_id`입니다. 공정 실행 이력은 근거 RMA의 Lot에서 확인합니다.
 
 ### 조사별 대책과 재발
 
@@ -212,7 +215,7 @@ Spring API v6의 MVP 경로는 로컬에서 기본 목업으로 실행할 수 �
 | 환경 변수 | 설정 |
 | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `prod` |
-| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | v5 `pcb`와 Flyway 관리 `app`이 들어 있는 PostgreSQL |
+| `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD` | v6 `pcb`와 Flyway 관리 `app`이 들어 있는 PostgreSQL |
 | `SPRING_DATA_REDIS_HOST`, `SPRING_DATA_REDIS_PORT` | 인증 세션용 Redis |
 | `JWT_SECRET` | Spring과 FastAPI가 공유하는 시크릿. FastAPI에는 `RMA_SERVICE_JWT_SECRET`으로 주입 |
 | `AI_BASE_URL` | 내부 FastAPI 서비스의 `/ai/v1` 주소. `prod`의 기본 `AI_MODE`는 `http` |
@@ -243,13 +246,13 @@ python3 scripts/staging_smoke.py --base-url https://staging.example.com \
 python3 scripts/staging_smoke.py --base-url https://staging.example.com --expect-ai-outage
 ```
 
-기본 모드는 로그인·역할, 실제 FastAPI 상태, v5 고객사·제품과 샘플 조회를 검사합니다. 잘못된 입력, 미로그인, 권한 부족, 없는 접수의 HTTP 상태와 Spring 오류 코드를 확인합니다.
+기본 모드는 로그인·역할, 실제 FastAPI 상태, PCB 고객사·제품과 샘플 조회를 검사합니다. 잘못된 입력, 미로그인, 권한 부족, 없는 접수의 HTTP 상태와 Spring 오류 코드를 확인합니다.
 
 `--core-only`는 같은 로그인·기준 정보·샘플 조회·오류 코드 검사에 CS·QUALITY 대시보드 KPI·요약 검사를 더합니다. FastAPI 호출과 테스트 접수 생성은 생략합니다. 대시보드 요약 경로가 포함된 Spring 배포본에서 실행합니다.
 
 `--expect-ai-outage`는 CS 테스트 계정으로 Spring의 AI 사용 불가 상태, 기존 접수 조회 성공, 유사 사례의 `503 AI_UNAVAILABLE`을 확인합니다. 이 모드는 FastAPI를 제어하지 않으며 업무 레코드를 변경하지 않습니다.
 
-`--e2e`는 합성 테스트 접수 한 건으로 중복 방지, 첨부 보존, QA·분석, 채택한 원인 조회, 원인 확정 전후의 2차 회신 초안, 회신과 실행 이력 저장을 확인합니다. `--verify-rma`는 저장된 분석·회신·처리 이력과 원문을 재조회합니다. E2E 실행은 점검용 접수와 이력을 남깁니다. 기본 샘플은 v5 합성 접수 `RMA-08927`입니다. 스테이징 데이터가 다르면 같은 종류의 샘플을 `--sample-rma`로 지정합니다. 실패 시 해당 단계와 오류 코드를 표시하고 종료 코드 1을 반환합니다.
+`--e2e`는 합성 테스트 접수 한 건으로 중복 방지, 첨부 보존, QA·분석, 채택한 원인 조회, 원인 확정 전후의 2차 회신 초안, 회신과 실행 이력 저장을 확인합니다. `--verify-rma`는 저장된 분석·회신·처리 이력과 원문을 재조회합니다. E2E 실행은 점검용 접수와 이력을 남깁니다. 기본 샘플은 v6 합성 접수 `RMA-08927`입니다. 스테이징 데이터가 다르면 같은 종류의 샘플을 `--sample-rma`로 지정합니다. 실패 시 해당 단계와 오류 코드를 표시하고 종료 코드 1을 반환합니다.
 
 ```sh
 ./gradlew test
