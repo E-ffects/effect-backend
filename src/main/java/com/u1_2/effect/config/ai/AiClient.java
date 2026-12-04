@@ -124,7 +124,16 @@ public interface AiClient {
         }
     }
 
+    /**
+     * asOf는 분석 기준 시각(PCB 시각 문자열). null이면 AI가 분류·QA 판정을 마친 시각으로 분석함.
+     * 품질관리자가 재분류한 건은 재분류 시각을 넣어야 AI가 바뀐 소분류로 분석함.
+     */
     record AnalysisRequest(String rmaId, String mode, int topK, boolean includeDrafts,
-                           String rawText, long claimedDefectQty) {
+                           String rawText, long claimedDefectQty, String asOf) {
+
+        public AnalysisRequest(String rmaId, String mode, int topK, boolean includeDrafts,
+                               String rawText, long claimedDefectQty) {
+            this(rmaId, mode, topK, includeDrafts, rawText, claimedDefectQty, null);
+        }
     }
 }

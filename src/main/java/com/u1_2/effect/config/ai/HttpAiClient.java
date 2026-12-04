@@ -1,6 +1,7 @@
 package com.u1_2.effect.config.ai;
 
 import com.u1_2.effect.config.jwt.JwtProvider;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import com.u1_2.effect.global.exception.ApiException;
 import com.u1_2.effect.global.exception.CommonErrorCode;
 import com.u1_2.effect.global.logging.RequestId;
@@ -92,7 +93,7 @@ public class HttpAiClient implements AiClient {
     @Override
     public AnalysisRegistration registerAnalysis(AnalysisRequest request) {
         var input = new StartRequest(request.rmaId(),
-                new Options(request.mode(), request.topK(), request.includeDrafts()));
+                new Options(request.mode(), request.topK(), request.includeDrafts()), request.asOf());
         var response = send(input, DEFAULT_TIMEOUT, "analyses");
         // 최신 서버는 이미 실행 중인 번호를 202로 반환함. 명세의 409 응답도 같은 번호로 복구함
         JsonNode body = response.body();
@@ -260,7 +261,9 @@ public class HttpAiClient implements AiClient {
     private record FollowUpRequest(String rmaId, String causeCode) {
     }
 
-    private record StartRequest(String rmaId, Options options) {
+    // 기준 시각을 정한 분석만 as_of를 보냄. 값이 없으면 기존 요청 본문과 같음
+    private record StartRequest(String rmaId, Options options,
+                                @JsonInclude(JsonInclude.Include.NON_NULL) String asOf) {
     }
 
     private record Options(String mode, int topK, boolean includeDrafts) {

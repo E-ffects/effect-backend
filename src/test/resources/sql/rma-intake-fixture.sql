@@ -59,7 +59,8 @@ CREATE TABLE pcb.symptom_assessment (
     confirmed_by TEXT,
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    intake_label TEXT
+    intake_label TEXT,
+    reclassified_at TEXT
 );
 
 CREATE TABLE pcb.qa_triage (
