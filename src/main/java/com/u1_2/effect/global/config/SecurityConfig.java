@@ -1,5 +1,6 @@
 package com.u1_2.effect.global.config;
 
+import com.u1_2.effect.config.jwt.AccessTokenRevocations;
 import com.u1_2.effect.config.jwt.JwtAuthenticationFilter;
 import com.u1_2.effect.config.jwt.JwtProvider;
 import com.u1_2.effect.global.exception.ErrorResponseWriter;
@@ -32,6 +33,7 @@ public class SecurityConfig {
     };
 
     private final JwtProvider jwtProvider;
+    private final AccessTokenRevocations accessTokenRevocations;
     private final ErrorResponseWriter errorResponseWriter;
     private final RestAuthenticationEntryPoint authenticationEntryPoint;
     private final RestAccessDeniedHandler accessDeniedHandler;
@@ -57,7 +59,8 @@ public class SecurityConfig {
                         .requestMatchers(publicAuthEndpoints).permitAll()
                         .requestMatchers(PUBLIC_ANY).permitAll()
                         .anyRequest().authenticated())
-                .addFilterBefore(new JwtAuthenticationFilter(jwtProvider, errorResponseWriter, publicAuthEndpoints),
+                .addFilterBefore(new JwtAuthenticationFilter(
+                                jwtProvider, accessTokenRevocations, errorResponseWriter, publicAuthEndpoints),
                         UsernamePasswordAuthenticationFilter.class);
 
         return http.build();

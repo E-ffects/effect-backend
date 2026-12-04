@@ -13,6 +13,7 @@ import com.u1_2.effect.config.jwt.JwtProperties;
 import com.u1_2.effect.config.jwt.JwtProvider;
 import com.u1_2.effect.config.jwt.RefreshTokenCookie;
 import com.u1_2.effect.config.jwt.RefreshTokenRepository;
+import com.u1_2.effect.config.jwt.RefreshTokenRepository.RotateResult;
 import com.u1_2.effect.user.domain.Role;
 import com.u1_2.effect.user.domain.User;
 import com.u1_2.effect.user.domain.UserRepository;
@@ -58,26 +59,42 @@ class AuthIntegrationTest {
     }
 
     @Test
-    void 같은_세션의_동시_교체는_한_번만_성공하고_이전_토큰은_현재_세션을_삭제하지_않는다() throws Exception {
+    void 같은_세션을_여러_탭이_동시에_교체해도_모두_성공하고_이전_토큰은_현재_세션을_삭제하지_않는다() throws Exception {
         long accountId = Long.MAX_VALUE;
-        refreshTokens.save(accountId, "original");
+        refreshTokens.save(accountId, "s1", "original");
         var start = new CountDownLatch(1);
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> {
                 start.await();
-                return refreshTokens.rotate(accountId, "original", "first");
+                return refreshTokens.rotate(accountId, "s1", "original", "first");
             });
             var second = executor.submit(() -> {
                 start.await();
-                return refreshTokens.rotate(accountId, "original", "second");
+                return refreshTokens.rotate(accountId, "s1", "original", "second");
             });
             start.countDown();
-            boolean firstWon = first.get(5, TimeUnit.SECONDS);
-            assertThat(second.get(5, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
-            assertThat(refreshTokens.deleteIfCurrent(accountId, "original")).isFalse();
-            assertThat(refreshTokens.deleteIfCurrent(accountId, firstWon ? "first" : "second")).isTrue();
+            // 늦게 온 쪽은 유예 시간 안의 직전 토큰으로 받아 줌
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(RotateResult.ROTATED);
+            assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(RotateResult.ROTATED);
+            assertThat(refreshTokens.deleteIfCurrent(accountId, "s1", "original")).isFalse();
+            assertThat(refreshTokens.deleteIfCurrent(accountId, "s1", "first")
+                    || refreshTokens.deleteIfCurrent(accountId, "s1", "second")).isTrue();
         } finally {
-            redisTemplate.delete("refresh:" + accountId);
+            refreshTokens.deleteAll(accountId);
+        }
+    }
+
+    @Test
+    void 유예_시간이_지난_이전_토큰은_재사용으로_판정한다() {
+        long accountId = Long.MAX_VALUE - 1;
+        refreshTokens.save(accountId, "s1", "t1");
+        try {
+            assertThat(refreshTokens.rotate(accountId, "s1", "t1", "t2")).isEqualTo(RotateResult.ROTATED);
+            redisTemplate.delete("refresh:" + accountId + ":s1:prev");
+            assertThat(refreshTokens.rotate(accountId, "s1", "t1", "t3")).isEqualTo(RotateResult.REUSED);
+            assertThat(refreshTokens.rotate(accountId, "missing", "t1", "t3")).isEqualTo(RotateResult.NO_SESSION);
+        } finally {
+            refreshTokens.deleteAll(accountId);
         }
     }
 
@@ -86,7 +103,8 @@ class AuthIntegrationTest {
     void 미리_등록한_계정은_로그인하면_토큰과_역할_그리고_Refresh_쿠키를_받는다(Role role) throws Exception {
         var user = saveAccount(role);
 
-        String body = login("hong", "Passw0rd!")
+        ResultActions loggedIn = login("hong", "Passw0rd!");
+        String body = loggedIn
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(jsonPath("$.content.token").isNotEmpty())
@@ -100,10 +118,10 @@ class AuthIntegrationTest {
                         Matchers.containsString("SameSite=Strict"))))
                 .andReturn().getResponse().getContentAsString();
 
-        // Refresh Token은 Redis에 해시로, TTL과 함께 저장
-        String stored = redisTemplate.opsForValue().get("refresh:" + user.getId());
-        assertThat(stored).hasSize(64);
-        assertThat(redisTemplate.getExpire("refresh:" + user.getId())).isPositive();
+        // Refresh Token은 세션별 키에 해시로, TTL과 함께 저장
+        String key = sessionKey(refreshCookie(loggedIn));
+        assertThat(redisTemplate.opsForValue().get(key)).hasSize(64);
+        assertThat(redisTemplate.getExpire(key)).isPositive();
 
         // 발급된 Access Token으로 인증 통과
         String token = JsonPath.read(body, "$.content.token");
@@ -158,7 +176,7 @@ class AuthIntegrationTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
 
-        String refreshToken = jwtProvider.createRefreshToken(1L, Role.CS);
+        String refreshToken = jwtProvider.createRefreshToken(1L, Role.CS, "s1");
         mockMvc.perform(get("/api/auth/me").contextPath("/api")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + refreshToken))
                 .andExpect(status().isUnauthorized())
@@ -190,7 +208,7 @@ class AuthIntegrationTest {
 
     @Test
     void Refresh_Token을_Access_Token처럼_쓰면_401_INVALID_TOKEN() throws Exception {
-        String refresh = jwtProvider.createRefreshToken(1L, Role.CS);
+        String refresh = jwtProvider.createRefreshToken(1L, Role.CS, "s1");
         mockMvc.perform(get("/rmas").header(HttpHeaders.AUTHORIZATION, "Bearer " + refresh))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
@@ -212,10 +230,54 @@ class AuthIntegrationTest {
         mockMvc.perform(get("/nothing").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isNotFound());
 
-        // 교체된 이전 Refresh는 거절, 새 Refresh는 사용 가능
-        reissue(oldRefresh).andExpect(status().isUnauthorized())
+        // 다른 탭의 동시 재발급처럼 유예 시간 안에 이전 Refresh가 오면 받아 줌
+        String racedRefresh = refreshCookie(reissue(oldRefresh).andExpect(status().isOk()));
+        reissue(racedRefresh).andExpect(status().isOk());
+    }
+
+    @Test
+    void 유예_시간이_지나_이전_Refresh가_다시_오면_그_사용자의_세션과_Access_Token을_모두_무효화한다() throws Exception {
+        saveAccount(Role.QUALITY);
+        String stolen = refreshCookie(login("hong", "Passw0rd!"));
+        ResultActions otherDevice = login("hong", "Passw0rd!");
+        String otherRefresh = refreshCookie(otherDevice);
+        String otherAccess = JsonPath.read(otherDevice.andReturn().getResponse().getContentAsString(), "$.content.token");
+
+        ResultActions reissued = reissue(stolen).andExpect(status().isOk());
+        String legitRefresh = refreshCookie(reissued);
+        String legitAccess = JsonPath.read(reissued.andReturn().getResponse().getContentAsString(), "$.content.token");
+        redisTemplate.delete(sessionKey(stolen) + ":prev");
+
+        reissue(stolen).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
-        reissue(newRefresh).andExpect(status().isOk());
+
+        reissue(legitRefresh).andExpect(status().isUnauthorized());
+        reissue(otherRefresh).andExpect(status().isUnauthorized());
+        me(legitAccess).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+        me(otherAccess).andExpect(status().isUnauthorized());
+
+        // 다시 로그인하면 정상 사용
+        Thread.sleep(1100);
+        String fresh = JsonPath.read(login("hong", "Passw0rd!").andReturn().getResponse().getContentAsString(), "$.content.token");
+        me(fresh).andExpect(status().isOk());
+    }
+
+    @Test
+    void 여러_기기에서_로그인해도_각_세션을_따로_유지한다() throws Exception {
+        saveAccount(Role.QUALITY);
+        String pc = refreshCookie(login("hong", "Passw0rd!"));
+        String mobile = refreshCookie(login("hong", "Passw0rd!"));
+
+        reissue(pc).andExpect(status().isOk());
+        reissue(mobile).andExpect(status().isOk());
+    }
+
+    @Test
+    void 세션_ID가_없는_이전_형식_Refresh는_401_INVALID_TOKEN() throws Exception {
+        var user = saveAccount(Role.QUALITY);
+        reissue(jwtProvider.createRefreshToken(user.getId(), user.getRole(), null))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
     }
 
     @Test
@@ -244,20 +306,30 @@ class AuthIntegrationTest {
     }
 
     @Test
-    void 로그아웃하면_Redis에서_삭제되고_쿠키가_만료되며_재발급할_수_없다() throws Exception {
+    void 로그아웃하면_Redis에서_삭제되고_쿠키가_만료되며_재발급할_수_없고_Access_Token도_거절된다() throws Exception {
         saveAccount(Role.QUALITY);
-        String refresh = refreshCookie(login("hong", "Passw0rd!"));
-        Long userId = userRepository.findByUsername("hong").orElseThrow().getId();
+        ResultActions loggedIn = login("hong", "Passw0rd!");
+        String refresh = refreshCookie(loggedIn);
+        String access = JsonPath.read(loggedIn.andReturn().getResponse().getContentAsString(), "$.content.token");
+        me(access).andExpect(status().isOk());
 
-        mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, refresh)))
+        mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, refresh))
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.code").value("SUCCESS"))
                 .andExpect(header().string(HttpHeaders.SET_COOKIE, Matchers.allOf(
                         Matchers.startsWith("refresh_token=;"),
                         Matchers.containsString("Max-Age=0"))));
 
-        assertThat(redisTemplate.hasKey("refresh:" + userId)).isFalse();
+        assertThat(redisTemplate.hasKey(sessionKey(refresh))).isFalse();
         reissue(refresh).andExpect(status().isUnauthorized());
+        me(access).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+    }
+
+    @Test
+    void 만료된_Access_Token을_헤더에_실어_로그아웃해도_200() throws Exception {
+        mockMvc.perform(post("/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + expiredAccessToken()))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -268,14 +340,35 @@ class AuthIntegrationTest {
     }
 
     @Test
-    void 이전_Refresh로_로그아웃해도_새_세션은_유지된다() throws Exception {
+    void 한_기기에서_로그아웃해도_다른_기기_세션은_유지된다() throws Exception {
+        saveAccount(Role.QUALITY);
+        String pc = refreshCookie(login("hong", "Passw0rd!"));
+        String mobile = refreshCookie(login("hong", "Passw0rd!"));
+
+        mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, pc)))
+                .andExpect(status().isOk());
+        reissue(pc).andExpect(status().isUnauthorized());
+        reissue(mobile).andExpect(status().isOk());
+    }
+
+    @Test
+    void 교체된_이전_Refresh로_로그아웃하면_세션은_지우지_않는다() throws Exception {
         saveAccount(Role.QUALITY);
         String oldRefresh = refreshCookie(login("hong", "Passw0rd!"));
-        String newRefresh = refreshCookie(login("hong", "Passw0rd!"));
+        String newRefresh = refreshCookie(reissue(oldRefresh).andExpect(status().isOk()));
 
         mockMvc.perform(post("/auth/logout").cookie(new Cookie(RefreshTokenCookie.NAME, oldRefresh)))
                 .andExpect(status().isOk());
         reissue(newRefresh).andExpect(status().isOk());
+    }
+
+    private ResultActions me(String accessToken) throws Exception {
+        return mockMvc.perform(get("/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken));
+    }
+
+    private String sessionKey(String refreshToken) {
+        var claims = jwtProvider.parse(refreshToken);
+        return "refresh:" + claims.userId() + ":" + claims.sessionId();
     }
 
     private ResultActions reissue(String refreshToken) throws Exception {
@@ -290,7 +383,7 @@ class AuthIntegrationTest {
 
     private String expiredAccessToken() {
         JwtProperties expired = new JwtProperties(
-                jwtProperties.secret(), Duration.ofSeconds(-1), jwtProperties.refreshTokenTtl(), false);
+                jwtProperties.secret(), Duration.ofSeconds(-1), jwtProperties.refreshTokenTtl(), false, null);
         return new JwtProvider(expired).createAccessToken(1L, Role.CS);
     }
 
