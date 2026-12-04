@@ -63,8 +63,8 @@ public class AuthController {
                 .body(ResponseDto.ofSuccess(new ReissueResponse(result.accessToken())));
     }
 
-    @Operation(summary = "로그아웃", description = "저장된 Refresh Token을 삭제하고 쿠키를 만료시킨다. "
-            + "Authorization 헤더의 Access Token은 만료 전이라도 더 쓸 수 없다. 토큰이 없거나 만료돼도 200.")
+    @Operation(summary = "로그아웃", description = "이 세션의 Refresh Token을 삭제하고 쿠키를 만료시킨다. "
+            + "Authorization 헤더의 Access Token은 만료 전이라도 더 쓸 수 없다. 다른 기기의 세션은 유지된다. 토큰이 없거나 만료돼도 200.")
     @PostMapping("/logout")
     public ResponseEntity<ResponseDto<Void>> logout(
             @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken,

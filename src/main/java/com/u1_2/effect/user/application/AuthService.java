@@ -12,6 +12,7 @@ import com.u1_2.effect.user.domain.UserRepository;
 import com.u1_2.effect.user.presentation.dto.LoginRequest;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtException;
+import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -40,22 +41,24 @@ public class AuthService {
                 .filter(u -> passwordEncoder.matches(request.password(), u.getPassword()))
                 .orElseThrow(() -> new ApiException(AuthErrorCode.INVALID_CREDENTIALS));
 
-        var tokens = createSessionTokens(user);
-        refreshTokenRepository.save(user.getId(), tokens.refreshToken());
+        // 로그인마다 새 세션: 다른 기기의 세션은 그대로 둠
+        String sessionId = UUID.randomUUID().toString();
+        var tokens = createSessionTokens(user, sessionId);
+        refreshTokenRepository.save(user.getId(), sessionId, tokens.refreshToken());
 
         log.info("Login: userId={}", user.getId());
         return new LoginResult(tokens, user);
     }
 
     /**
-     * Refresh Token으로 Access·Refresh Token을 새로 발급한다.
+     * Refresh Token으로 Access·Refresh Token을 새로 발급한다. 세션은 그대로 두고 토큰만 교체한다.
      */
     public SessionTokens reissue(String refreshToken) {
         TokenClaims claims = parseRefreshToken(refreshToken);
         // 권한이 바뀌었을 수 있으므로 DB의 현재 권한으로 토큰을 만든 뒤 기존 세션과 일치할 때만 교체함
         User user = getCurrentUser(claims.userId());
-        var tokens = createSessionTokens(user);
-        if (!refreshTokenRepository.rotate(user.getId(), refreshToken, tokens.refreshToken())) {
+        var tokens = createSessionTokens(user, claims.sessionId());
+        if (!refreshTokenRepository.rotate(user.getId(), claims.sessionId(), refreshToken, tokens.refreshToken())) {
             log.warn("Refresh token mismatch: userId={}", claims.userId());
             throw new ApiException(AuthErrorCode.INVALID_TOKEN);
         }
@@ -64,14 +67,14 @@ public class AuthService {
         return tokens;
     }
 
-    private SessionTokens createSessionTokens(User user) {
+    private SessionTokens createSessionTokens(User user, String sessionId) {
         String accessToken = jwtProvider.createAccessToken(user.getId(), user.getRole());
-        String refreshToken = jwtProvider.createRefreshToken(user.getId(), user.getRole());
+        String refreshToken = jwtProvider.createRefreshToken(user.getId(), user.getRole(), sessionId);
         return new SessionTokens(accessToken, refreshToken);
     }
 
     /**
-     * Refresh Token은 저장소에서 지우고, Access Token은 남은 만료 시간 동안 거절한다.
+     * 이 세션만 끝낸다. Refresh Token은 저장소에서 지우고, Access Token은 남은 만료 시간 동안 거절한다.
      */
     public void logout(String refreshToken, String accessToken) {
         revokeAccessToken(accessToken);
@@ -80,8 +83,9 @@ public class AuthService {
         }
         try {
             TokenClaims claims = jwtProvider.parse(refreshToken);
-            // 다른 곳에서 새로 로그인한 세션은 건드리지 않도록 저장된 토큰과 같을 때만 삭제
-            if (claims.type() == TokenType.REFRESH && refreshTokenRepository.deleteIfCurrent(claims.userId(), refreshToken)) {
+            // 같은 세션이라도 이미 교체된 이전 토큰이면 지우지 않음
+            if (claims.type() == TokenType.REFRESH && claims.sessionId() != null
+                    && refreshTokenRepository.deleteIfCurrent(claims.userId(), claims.sessionId(), refreshToken)) {
                 log.info("Logout: userId={}", claims.userId());
             }
         } catch (JwtException | IllegalArgumentException e) {
@@ -116,7 +120,8 @@ public class AuthService {
         } catch (JwtException | IllegalArgumentException e) {
             throw new ApiException(AuthErrorCode.INVALID_TOKEN);
         }
-        if (claims.type() != TokenType.REFRESH) {
+        // 세션 ID가 없는 이전 형식 토큰은 다시 로그인하게 함
+        if (claims.type() != TokenType.REFRESH || claims.sessionId() == null) {
             throw new ApiException(AuthErrorCode.INVALID_TOKEN);
         }
         return claims;
