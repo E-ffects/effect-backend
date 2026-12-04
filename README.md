@@ -68,12 +68,14 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 | 품질 대시보드 KPI·불량 현황·조사 우선순위 | `GET /api/dashboard/quality` |
 | 품질 위젯 배치·주간 접수 추이 | `GET/PUT /api/dashboard/layout/quality`, `GET /api/dashboard/trend` |
 | 반복 불량 패턴·조사 근거 | `GET /api/patterns`, `GET /api/patterns/{patternId}` |
-| 조사별 대책·효과·재발 판정 이력 | `GET /api/recurrence/actions`, `GET /api/recurrence/actions/{actionId}/trend`, `GET /api/recurrence/reviews` |
+| 조사별 대책·효과·재발 판정 이력 | `GET /api/recurrence/actions`, `POST /api/recurrence/investigations/{investigationId}/actions`, `GET/PUT /api/recurrence/actions/{actionId}`, `POST /api/recurrence/actions/{actionId}/implement`, `GET /api/recurrence/actions/{actionId}/trend`, `GET /api/recurrence/reviews` |
+| 접수 재발 여부 확정·변경 | `POST /api/rmas/{rmaId}/recurrence` |
 | 품질 알림과 개인 상태 | `GET /api/alerts`, `POST /api/alerts/{id}/read`, `POST /api/alerts/{id}/star`, `POST /api/alerts/read-all`, `POST /api/alerts/bulk-read`, `POST /api/alerts/bulk-delete`, `DELETE /api/alerts/{id}` |
 | RMA 보고서·패턴 요약 | `GET /api/reports`, `GET/POST/PUT /api/reports/{rmaId}`, `POST /api/reports/{rmaId}/draft`, `POST /api/reports/{rmaId}/replace`, `POST/DELETE /api/reports/{rmaId}/review`, `GET /api/dashboard/pattern-report/{patternId}` |
 | 불량 패턴 보고서 | `POST /api/patterns/{patternId}/reports`, `GET /api/pattern-reports`, `GET /api/pattern-reports/{reportId}`, `POST /api/pattern-reports/{reportId}/delivery-preview` |
 | 접수·재처리 | `POST /api/intake`, `POST /api/rmas/{rmaId}/intake/retry`, `POST /api/rmas/{rmaId}/intake/reply` |
 | QA 판정 | `GET /api/triage-reviews`, `PUT /api/rmas/{rmaId}/triage` |
+| 상세 불량 유형 재분류 | `GET/PUT /api/rmas/{rmaId}/classification` |
 | 분석·승인 목록 | `GET/POST /api/rmas/{rmaId}/analysis`, `GET /api/approvals` |
 | 과거 유사 사례 | `GET /api/rmas/{rmaId}/similar` |
 | 원인 판정 | `POST /api/rmas/{rmaId}/cause-decision` |
@@ -81,11 +83,12 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 | 고객 2차 회신 초안 | `POST /api/rmas/{rmaId}/communications/follow-up-draft` |
 | 고객 처리 이력 | `GET /api/rmas/{rmaId}/service-actions` |
 | 첨부 | `GET /api/rmas/{rmaId}/attachments`, `GET /api/attachments/{attachmentId}` |
+| AI 어시스턴트(채팅) | `POST /api/chat`, `GET /api/chat/threads` |
 | AI 상태 | `GET /api/ai/health` |
 
 인증이 필요한 요청은 `Authorization: Bearer <access_token>`을 보냅니다. 일반 응답은 `{code, message, content}` 형식이고, 첨부 다운로드는 원본 파일 본문을 반환합니다. 승인 목록은 기본 L3 대기 목록이며 `level=L1_L2`와 `status=WAITING` 또는 `CONFIRMED`를 조합할 수 있습니다.
 
-로그인 계정은 운영 담당자가 `users` 테이블에 등록합니다. `username`, `name`, `created_at`, `updated_at`을 함께 입력하고, `password`에는 BCrypt 해시를 저장합니다. `role`은 `CS` 또는 `QUALITY`를 사용합니다.
+공개 회원가입 API는 없습니다. 로그인 계정은 운영 담당자가 `users` 테이블에 등록합니다. `username`, `name`, `created_at`, `updated_at`을 함께 입력하고, `password`에는 BCrypt 해시를 저장합니다. `role`은 `CS` 또는 `QUALITY`를 사용합니다.
 
 - RMA 상세에서는 QUALITY가 `TRIAGE_REVIEW` 상태의 `content.triage_proposal`에서 `severity`, `characteristic_symbol`, `analysis_level`, `rationale`, `provisional`을 읽습니다. QA 확인 이후에는 `content.triage`를 사용합니다.
 - 승인 목록의 각 항목에 `customer_name`과 `reported_part_no`가 들어갑니다.
@@ -103,10 +106,17 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 - 성공 응답은 `text/csv; charset=UTF-8` 파일 본문과 `Content-Disposition: attachment; filename="rma.csv"`를 반환합니다. 한글 헤더와 Excel 호환용 UTF-8 BOM을 포함하며 결과가 0건이면 헤더만 반환합니다.
 - CS에는 품질 전용 열이 포함되지 않습니다. 원문·첨부·원인 후보는 CSV 대상에 포함되지 않습니다.
 
+### 상세 불량 유형 재분류
+
+- QUALITY는 `PUT /api/rmas/{rmaId}/classification`에 `{"minor_code":"<소분류 코드>","reason":"재분류 사유"}`를 보내 상세 불량 유형을 바꿉니다. 재분류 이력을 남기고 바뀐 유형으로 재분석을 등록하며, 응답의 `analysis`에 등록 결과가 들어갑니다. 재분석 등록에 실패해도 재분류는 저장되므로 화면의 재분석 버튼으로 다시 등록합니다.
+- 원인 판정 뒤에는 바꿀 수 없고(`CAUSE_ALREADY_DECIDED`), QA 판정 전·접수 처리 중·분석 진행 중이면 거부합니다. 같은 유형으로 보내면 `CLASSIFICATION_UNCHANGED`입니다.
+- `GET /api/rmas/{rmaId}/classification`은 현재 유형(`primary_label`), 접수 시 유형(`intake_label`), 재분류 이력을 반환합니다.
+
 ### 고객 처리 이력
 
 - CS와 QUALITY는 `GET /api/rmas/{rmaId}/service-actions?page=1&size=30`에서 접수에 속한 모든 품목의 처리 예약·실행 내역을 조회합니다. 실행 시각 또는 예약의 결정 시각 기준 최신순이며 `content.items`와 `content.total`을 사용합니다.
 - 각 항목에는 품목 ID, 처리 유형, 수량, 결과, 결정·실행 시각이 포함됩니다. 예약은 `executed_at: null`이고, 기존 고객 회신은 `/communications`에서 가져옵니다.
+- CS가 `POST /api/rmas/{rmaId}/communications`로 회신을 기록할 때 `stage`에 `FIRST_REPLY`(1차 회신), `REQUERY`(재질의), `FOLLOW_UP`(2차 회신)을 보내면 회신 이력의 `stage`로 돌려줍니다. 고객 메시지와 단계 없이 기록한 예전 회신은 `null`입니다.
 
 ### 고객 보충 회신
 
@@ -122,15 +132,15 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 ### 에이전트 패널
 
 - 패널 연결에는 Spring의 접수 상세·분석·유사 사례 API를 사용합니다. QUALITY의 분석 응답에 판정이 있으면 `cause_decision.approval_status`와 채택 시 `adopted_cause_code`가 들어갑니다. 후보는 `result.cause_candidates[]`에서 코드로 찾습니다.
-- 자유 질의는 `POST /api/chat`입니다. 본문은 `{message, scope: {type, id, from?, to?}, thread_id?}`이고 `scope.type`은 `RMA`(상세 화면, QUALITY·CS), `PATTERN`(불량 패턴 화면, QUALITY), `GENERAL`(그 외 화면, QUALITY·CS) 중 하나입니다. `GENERAL`은 `id` 없이 보내고, 문맥은 아직 비어 있습니다. `from`·`to`는 패턴 집계 기간입니다.
+- 자유 질의는 `POST /api/chat`입니다. 본문은 `{message, scope: {type, id, from?, to?}, thread_id?}`이고 `scope.type`은 `RMA`(상세 화면, QUALITY·CS), `PATTERN`(불량 패턴 화면, QUALITY), `GENERAL`(그 외 화면, QUALITY·CS) 중 하나입니다. `GENERAL`은 `id` 없이 보내고, Spring이 역할별 실시간 요약(대시보드 KPI, QUALITY에는 알림·불량 패턴)을 문맥에 붙입니다. `from`·`to`는 패턴 집계 기간입니다.
 - 대화는 사용자·범위마다 하나가 열려 있습니다. `thread_id` 없이 보내면 그 범위의 이전 대화를 닫고 새 대화를 시작하며, 응답의 `thread_id`를 다음 질문에 보냅니다. 새로고침 후에는 `GET /api/chat/threads?scope_type=&scope_id=`로 열린 대화를 불러옵니다(없으면 `content: null`, `GENERAL`은 `scope_id` 생략).
-- 응답은 `{thread_id, status, answer, evidence[{type, rma_id, label}], suggestions[{task, label}], created_at}`입니다. `status`는 `ANSWERED`, `NEED_ANALYSIS`, `OUT_OF_SCOPE`, `FALLBACK`이고, 분석이 없는 RMA는 `NEED_ANALYSIS`와 `start_analysis` 제안을 받습니다.
+- 응답은 `{thread_id, status, answer, evidence[{type, rma_id, label}], suggestions[{task, label}], created_at, actions[{type, path, query, summary, auto}]}`입니다. `actions`는 화면 이동·필터 적용 같은 화면 동작 제안입니다. `status`는 `ANSWERED`, `NEED_ANALYSIS`, `OUT_OF_SCOPE`, `FALLBACK`이고, 분석이 없는 RMA는 `NEED_ANALYSIS`와 `start_analysis` 제안을 받습니다.
 - AI에 보내는 문맥은 화면과 같은 조회 서비스(`RmaDetailService`, `RmaAnalysisService`, `PatternService`)를 거쳐 CS에는 원인·설비·Lot 정보가 들어가지 않습니다. 대화는 Spring이 `app.chat_thread`·`app.chat_message`에 저장하고 최근 10개를 AI에 함께 보냅니다(AI 서버는 상태 없음).
 - 오류: 다른 사용자·다른 범위·닫힌 대화 404 `CHAT_THREAD_NOT_FOUND`, 사용자당 1분 10회 초과 429 `CHAT_RATE_LIMITED`(Redis, 장애 시 통과), AI 장애 503 `AI_UNAVAILABLE`(저장하지 않음). 마지막 메시지 후 30일이 지난 대화는 매일 04:30에 삭제합니다.
 
 ### CS 대시보드 KPI
 
-- CS 계정으로 `GET /api/dashboard/cs?from=2025-12-02&to=2025-12-31`을 호출합니다. 날짜는 서울 기준이며 시작일과 종료일을 모두 포함합니다. 종료일을 생략하면 앱 기준일을, 시작일을 생략하면 종료일을 포함한 30일 범위를 사용합니다. 잘못된 기간은 400 `INVALID_INPUT`을 반환합니다.
+- CS 계정으로 `GET /api/dashboard/cs?from=2026-11-01&to=2026-11-30`을 호출합니다. 날짜는 서울 기준이며 시작일과 종료일을 모두 포함합니다. 종료일을 생략하면 앱 기준일을, 시작일을 생략하면 종료일을 포함한 30일 범위를 사용합니다. 종료일이 오늘보다 뒤면 오늘까지만 집계합니다. 잘못된 기간은 400 `INVALID_INPUT`을 반환합니다.
 - `content.period`에 적용된 `from`·`to`를, `content.as_of`에 조회 기준 시각을 반환합니다. `content.kpis`에는 다음 값을 반환합니다.
 
 | 필드 | 계산 기준 |
@@ -144,8 +154,8 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 
 ### 품질 대시보드
 
-- QUALITY 계정으로 `GET /api/dashboard/quality?from=2025-12-02&to=2025-12-31`을 호출합니다. 기간 규칙은 CS 대시보드와 같고, 비교 기준은 선택 기간 바로 앞의 같은 길이입니다.
-- `content.kpis`는 총 RMA, 반복 조사, 재발 의심, 추정 손실, 원인 확정률과 대책 효과율을 반환합니다. 추정 손실은 원장 발생일 기준입니다. 확정률·효과율에는 분자 `num`과 분모 `den`이 들어갑니다. 분모나 직전 값이 0이면 해당 비율 또는 증감률은 `null`입니다.
+- QUALITY 계정으로 `GET /api/dashboard/quality?from=2026-11-01&to=2026-11-30`을 호출합니다. 기간 규칙은 CS 대시보드와 같고, 비교 기준은 선택 기간 바로 앞의 같은 길이입니다.
+- `content.kpis`는 총 RMA, 반복 조사, 재발 의심, 추정 손실, 원인 확정률과 대책 효과율을 반환합니다. 추정 손실은 원장 발생일 기준입니다. 확정률·효과율에는 분자 `num`과 분모 `den`이 들어갑니다. 분모나 직전 값이 0이면 해당 비율 또는 증감률은 `null`입니다. 대책 효과율은 기간 안에 시행한 대책 중, 기간 끝 전에 기록된 최신 효과 검증 결과가 `EFFECTIVE`이고 확정 재발이 없는 대책의 비율입니다. 시행 후 아직 검증 기록이 없는 대책도 분모에 들어가므로 최근 기간은 낮게 나올 수 있습니다.
 - `defect_top5`의 `defect_type`은 목록의 `defectType` 필터에 바로 쓸 수 있는 불량 대분류입니다. `repeat_rank`는 기간 내 접수 2건 이상이 연결된 조사 목록입니다. `priority`는 조사별 가중 점수 상위 5건이며 손실 점수는 `pcb.loss_by_investigation.total_krw`로 계산합니다.
 - `repeat_rank`와 `priority` 항목은 `investigation_id`, 같은 값인 `pattern_id`, 대표 `rma_id`를 반환합니다. `pattern_id`로 불량 패턴 상세를, `rma_id`로 개별 케이스를 열 수 있습니다. `priority.evidence`에는 최신 근거 RMA가 최대 5건 들어갑니다. `product`·`defect_type`은 조사에 연결된 기간 내 접수 중 가장 많은 제품·불량 유형(같으면 최근 접수 순)이고, `product_count`는 기간 내 서로 다른 제품 수입니다. 행에서 목록을 열 때는 `investigation=<investigation_id>`를 씁니다.
 - 위젯 배치는 QUALITY 계정별로 저장합니다. 조회 시 `content.layout`과 `content.default`를 받습니다. 저장 시 위젯 네 개의 `id`, `width`, `hidden`을 배열로 보내며 배열 순서가 표시 순서입니다.
@@ -158,19 +168,19 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 
 ### 조사별 대책과 재발
 
-- QUALITY 계정은 `GET /api/recurrence/actions?investigation_id=INV-25-0001`로 조사 대책을 조회합니다. 목록은 `content.items`에서 읽으며 행 ID는 `corrective_action_id`입니다. `recurrence_count`는 대책·품목별 최신 판정에서 확정 재발한 RMA 수입니다.
+- QUALITY 계정은 `GET /api/recurrence/actions?investigation_id=INV-26-0001`로 조사 대책을 조회합니다. 목록은 `content.items`에서 읽으며 행 ID는 `corrective_action_id`입니다. `recurrence_count`는 대책·품목별 최신 판정에서 확정 재발한 RMA 수입니다. `verification_status`는 오늘까지 기록된 최신 효과 검증 결과이며(시행 전 `IMPLEMENTING`, 검증 기록 전 `MONITORING`), 확정 재발이 있으면 `NOT_EFFECTIVE`로 보여 줍니다. 대시보드 대책 효과율과 같은 기준입니다.
 - `POST /api/recurrence/investigations/{investigationId}/actions`로 대책을 등록하고, `GET/PUT /api/recurrence/actions/{actionId}`로 개별 계획을 조회·수정합니다. 등록 재시도에 `Idempotency-Key`를 사용할 수 있습니다.
 - `POST /api/recurrence/actions/{actionId}/implement`는 시행일을 기록하고 효과 검증 대기로 전환합니다. 시행했거나 검증·재발 이력이 있는 대책의 계획은 잠깁니다.
 - `GET /api/recurrence/actions/{actionId}/trend`는 시행일 전후 주간 접수 추이와 `checks[]`의 지표별 전·목표·후 검증값을 반환합니다.
 - `GET /api/recurrence/reviews?corrective_action_id=CA-000001&verdict=RECURRENCE`로 품목의 재발 판정 이력을 조회합니다. 응답의 `rma_id`로 관련 접수 상세를 열 수 있습니다.
-- QUALITY는 `POST /api/rmas/{rmaId}/recurrence`에 `{"decision":"확산형 재발"}`처럼 보내 접수의 재발 여부를 확정합니다. 상세에서 최초 판정과 담당자를 조회할 수 있고, 같은 값으로 재요청하면 기존 판정을 반환합니다.
+- QUALITY는 `POST /api/rmas/{rmaId}/recurrence`에 `{"decision":"확산형 재발"}`처럼 보내 접수의 재발 여부를 확정합니다. 원인이 승인·확인되고 AI 재발 검토 결과가 있을 때만 확정할 수 있습니다(`RECURRENCE_NOT_DECIDABLE`). 같은 값으로 재요청하면 기존 판정을 반환하고, 다른 값을 보내면 변경으로 저장합니다. 변경하거나 AI 제안과 다르게 확정할 때는 `reason`이 필요합니다(`RECURRENCE_REASON_REQUIRED`). 변경은 이력을 덮어쓰지 않고 새 판정으로 추가하며, 집계는 최신 판정을 사용합니다.
 
 ### 품질 알림
 
 - 스케줄러가 신규 반품 접수, 고위험 QA 판정, 재발 원인 검토 대기, 확산형 재발 확정, 원인 판정 결과, 분석 결과를 30초마다 읽어 `app.alert`에 중복 없이 저장합니다. 읽음·즐겨찾기·숨김은 `app.alert_user_state`에 계정별로 저장합니다.
 - 신규 반품 접수 알림은 Flyway V18 적용 이후에 등록된 RMA에 한 번 생성됩니다. AI 처리에 실패해도 이미 저장된 접수는 알림 대상입니다.
 - QUALITY는 `GET /api/alerts?limit=5`로 알림과 미확인 수를 읽고, `after_id`로 신규 ID를 조회할 수 있습니다. 알림의 `rma_id`나 `recur_id`로 케이스·대책 상세에 연결할 수 있습니다.
-- 급증은 같은 품번·불량 대분류의 최근 30일 접수 수와 직전 30일을 비교합니다.
+- 급증은 같은 품번·불량 대분류의 최근 30일 접수 수와 직전 30일을 비교합니다. 최근 30일 10건 이상이고, 직전보다 5건 이상 그리고 50% 이상 늘었을 때 품번·대분류별로 서울 날짜당 한 번 생성합니다.
 - 재발 검토 요청은 AI 최신 완료 분석이 재발 또는 확산형 재발을 제안하고 QA 최종 재발 판정이 없는 경우 생성됩니다. 같은 Lot·원인 조합당 한 번 생성하고, `rma_id`로 검토할 접수 상세를 엽니다.
 - 원인 확인 요청은 AI 최신 완료 결과가 원인 확인 대기이고 해당 분석의 원인이 아직 확정되지 않았을 때 RMA당 한 번 생성됩니다.
 - 기존에 생성된 재발 의심·확산형·반복 재발 알림은 이력에서 조회할 수 있습니다. 신규 재발 관련 알림은 재발 검토 요청으로 통합했습니다.
@@ -194,8 +204,8 @@ SPRING_PROFILES_ACTIVE=local AI_MODE=mock APP_CLOCK_FIXED=2026-12-31T09:00:00+09
 
 ## 로컬에서 흐름 확인
 
-1. CS 토큰으로 접수 폼과 `raw_file`을 `POST /api/intake`에 보내면 접수 번호와 분석 등록 상태가 반환됩니다. 같은 사용자가 같은 `Idempotency-Key`로 다시 보내면 기존 접수 번호를 반환합니다.
-2. 원문에 `정보 부족`을 넣으면 보충 질문을 반환합니다. `임시 판정`을 넣으면 QUALITY가 임시 QA 목록에서 확인한 다음 분석이 자동 시작됩니다.
+1. CS 토큰으로 접수 폼과 `raw_file`을 `POST /api/intake`에 보내면 저장 직후 접수 번호와 `intake_state: PROCESSING`이 반환됩니다. AI 분류 → QA 판정 → 분석 등록은 요청 밖에서 이어서 처리되므로, 진행 상태는 `GET /api/rmas/{rmaId}`의 `intake_state`로 확인합니다. 같은 사용자가 같은 `Idempotency-Key`로 다시 보내면 기존 접수 번호를 반환합니다. 응답 안에서 끝까지 처리하려면 `APP_INTAKE_ASYNC=false`를 지정합니다(테스트 기본값).
+2. 원문에 `정보 부족`을 넣으면 상세의 `follow_up_questions`에 보충 질문이 표시됩니다. `임시 판정`을 넣으면 QUALITY가 임시 QA 목록에서 확인한 다음 분석이 자동 시작됩니다.
 3. `GET /api/rmas/{rmaId}/analysis`에서 진행 상태와 최종 결과를 확인합니다. QUALITY는 전체 결과를, CS는 회신 초안과 처리방안이 포함된 화면용 결과를 받습니다. 원문에 `처리 기록 없음`을 넣으면 처리방안은 `null`입니다.
 
 4. QUALITY가 완료 분석에 원인 판정을 저장합니다. 승인·확인하면 조사 및 채택 원인을 연결하고 목업 AI 사례 갱신을 예약합니다.
@@ -225,7 +235,7 @@ Spring API v6의 MVP 경로는 로컬에서 기본 목업으로 실행할 수 �
 - 운영 첨부는 비공개 버킷의 `attachments/{rma_id}/{uuid}`에 저장하고, 다운로드 요청은 Spring에서 권한 확인 후 스트리밍합니다. 실행 역할에는 해당 객체 경로의 `s3:PutObject`, `s3:GetObject`, `s3:DeleteObject` 권한이 필요합니다. S3는 호출자에게 `s3:ListBucket` 권한이 있을 때 없는 객체를 404로 응답하므로 버킷 권한도 확인합니다. [S3 GetObject 권한](https://docs.aws.amazon.com/AmazonS3/latest/API/API_GetObject.html)
 - Spring DB 트랜잭션 롤백 시 이번 요청의 객체를 삭제합니다. 기존 로컬 첨부가 들어 있는 DB를 운영에 그대로 쓸 경우, 파일을 같은 저장 키의 `attachments/` 아래에 옮긴 뒤 다운로드를 확인합니다.
 - Spring이 `pcb`에 쓰는 문자열 시각은 FastAPI와 동일하게 서울 기준 초 단위입니다. V10은 기존 Spring 접수·분류·QA의 관련 시각을 맞추며 `app`의 정밀 저장 시각은 유지합니다.
-- 스테이징에서는 가입·역할 부여 정책을 먼저 확정하고, CS 원문 접수 → QUALITY 판정·분석 → 원인 판정 → CS 회신·종료와 재시작 후 접수·분석·첨부 보존을 확인합니다.
+- 스테이징에서는 운영 담당자가 등록한 CS·QUALITY 계정으로 CS 원문 접수 → QUALITY 판정·분석 → 원인 판정 → CS 회신·종료와 재시작 후 접수·분석·첨부 보존을 확인합니다.
 
 ## 테스트와 기여
 
