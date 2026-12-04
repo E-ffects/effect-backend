@@ -83,6 +83,21 @@ class CorrectiveActionIntegrationTest {
     }
 
     @Test
+    void 등록한_날에도_날짜만으로_기한과_시행일을_기록한다() throws Exception {
+        // 화면은 날짜만 보내므로 등록 시각(09:00)보다 이른 그날 0시도 같은 날로 받음
+        var created = create(PLAN.replace("2026-01-20T12:00:00+09:00", "2025-12-31T00:00:00+09:00"))
+                .andExpect(status().isOk()).andReturn();
+        String path = ACTIONS + "/" + json.readTree(created.getResponse().getContentAsString(StandardCharsets.UTF_8))
+                .at("/content/corrective_action_id").asString();
+        performImplementation(path, "2025-12-30T00:00:00+09:00").andExpect(status().isBadRequest());
+        performImplementation(path, "2026-01-01T00:00:00+09:00").andExpect(status().isBadRequest());
+        performImplementation(path, "2025-12-31T00:00:00+09:00")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.implemented_at").value("2025-12-31T00:00:00+09:00"))
+                .andExpect(jsonPath("$.content.verification_status").value("MONITORING"));
+    }
+
+    @Test
     void 이력이_있는_기존_대책을_보존하고_권한과_참조값을_검증한다() throws Exception {
         mvc.perform(quality(get(ACTIONS + "/CA-01"))).andExpect(status().isOk());
         mvc.perform(body(quality(put(ACTIONS + "/CA-01")), PLAN)).andExpect(status().isConflict());
