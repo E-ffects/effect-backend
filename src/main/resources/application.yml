@@ -61,6 +61,9 @@ app:
   service-action:
     # pcb.service_action.policy_version. 적재한 PCB 데이터 버전에 맞춤 (v5: B2B-QA-2025, v6: B2B-QA-2026)
     policy-version: ${APP_SERVICE_ACTION_POLICY_VERSION:B2B-QA-2026}
+  intake:
+    # 접수·보충 회신 API는 저장 직후 응답하고 AI 분류·QA 판정은 요청 밖에서 처리 (false면 응답 안에서 처리)
+    async: ${APP_INTAKE_ASYNC:true}
 
 logging:
   pattern:
