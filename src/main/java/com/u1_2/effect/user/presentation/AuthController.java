@@ -22,6 +22,7 @@ import org.springframework.web.bind.annotation.CookieValue;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -30,6 +31,8 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/auth")
 @RequiredArgsConstructor
 public class AuthController {
+
+    private static final String BEARER_PREFIX = "Bearer ";
 
     private final AuthService authService;
     private final RefreshTokenCookie refreshTokenCookie;
@@ -60,11 +63,15 @@ public class AuthController {
                 .body(ResponseDto.ofSuccess(new ReissueResponse(result.accessToken())));
     }
 
-    @Operation(summary = "로그아웃", description = "저장된 Refresh Token을 삭제하고 쿠키를 만료시킨다. 토큰이 없거나 만료돼도 200.")
+    @Operation(summary = "로그아웃", description = "이 세션의 Refresh Token을 삭제하고 쿠키를 만료시킨다. "
+            + "Authorization 헤더의 Access Token은 만료 전이라도 더 쓸 수 없다. 다른 기기의 세션은 유지된다. 토큰이 없거나 만료돼도 200.")
     @PostMapping("/logout")
     public ResponseEntity<ResponseDto<Void>> logout(
-            @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken) {
-        authService.logout(refreshToken);
+            @CookieValue(name = RefreshTokenCookie.NAME, required = false) String refreshToken,
+            @RequestHeader(name = HttpHeaders.AUTHORIZATION, required = false) String authorization) {
+        String accessToken = authorization != null && authorization.startsWith(BEARER_PREFIX)
+                ? authorization.substring(BEARER_PREFIX.length()) : null;
+        authService.logout(refreshToken, accessToken);
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.expire().toString())
                 .body(ResponseDto.ofSuccess(SuccessMessage.OPERATION_SUCCESS));
