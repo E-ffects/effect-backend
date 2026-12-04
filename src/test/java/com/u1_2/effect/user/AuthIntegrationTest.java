@@ -13,12 +13,12 @@ import com.u1_2.effect.config.jwt.JwtProperties;
 import com.u1_2.effect.config.jwt.JwtProvider;
 import com.u1_2.effect.config.jwt.RefreshTokenCookie;
 import com.u1_2.effect.config.jwt.RefreshTokenRepository;
+import com.u1_2.effect.config.jwt.RefreshTokenRepository.RotateResult;
 import com.u1_2.effect.user.domain.Role;
 import com.u1_2.effect.user.domain.User;
 import com.u1_2.effect.user.domain.UserRepository;
 import jakarta.servlet.http.Cookie;
 import java.time.Duration;
-import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -59,7 +59,7 @@ class AuthIntegrationTest {
     }
 
     @Test
-    void 같은_세션의_동시_교체는_한_번만_성공하고_이전_토큰은_현재_세션을_삭제하지_않는다() throws Exception {
+    void 같은_세션을_여러_탭이_동시에_교체해도_모두_성공하고_이전_토큰은_현재_세션을_삭제하지_않는다() throws Exception {
         long accountId = Long.MAX_VALUE;
         refreshTokens.save(accountId, "s1", "original");
         var start = new CountDownLatch(1);
@@ -73,12 +73,28 @@ class AuthIntegrationTest {
                 return refreshTokens.rotate(accountId, "s1", "original", "second");
             });
             start.countDown();
-            boolean firstWon = first.get(5, TimeUnit.SECONDS);
-            assertThat(second.get(5, TimeUnit.SECONDS)).isNotEqualTo(firstWon);
+            // 늦게 온 쪽은 유예 시간 안의 직전 토큰으로 받아 줌
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo(RotateResult.ROTATED);
+            assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo(RotateResult.ROTATED);
             assertThat(refreshTokens.deleteIfCurrent(accountId, "s1", "original")).isFalse();
-            assertThat(refreshTokens.deleteIfCurrent(accountId, "s1", firstWon ? "first" : "second")).isTrue();
+            assertThat(refreshTokens.deleteIfCurrent(accountId, "s1", "first")
+                    || refreshTokens.deleteIfCurrent(accountId, "s1", "second")).isTrue();
         } finally {
-            redisTemplate.delete(List.of("refresh:" + accountId + ":s1", "refresh-sessions:" + accountId));
+            refreshTokens.deleteAll(accountId);
+        }
+    }
+
+    @Test
+    void 유예_시간이_지난_이전_토큰은_재사용으로_판정한다() {
+        long accountId = Long.MAX_VALUE - 1;
+        refreshTokens.save(accountId, "s1", "t1");
+        try {
+            assertThat(refreshTokens.rotate(accountId, "s1", "t1", "t2")).isEqualTo(RotateResult.ROTATED);
+            redisTemplate.delete("refresh:" + accountId + ":s1:prev");
+            assertThat(refreshTokens.rotate(accountId, "s1", "t1", "t3")).isEqualTo(RotateResult.REUSED);
+            assertThat(refreshTokens.rotate(accountId, "missing", "t1", "t3")).isEqualTo(RotateResult.NO_SESSION);
+        } finally {
+            refreshTokens.deleteAll(accountId);
         }
     }
 
@@ -214,10 +230,36 @@ class AuthIntegrationTest {
         mockMvc.perform(get("/nothing").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
                 .andExpect(status().isNotFound());
 
-        // 교체된 이전 Refresh는 거절, 새 Refresh는 사용 가능
-        reissue(oldRefresh).andExpect(status().isUnauthorized())
+        // 다른 탭의 동시 재발급처럼 유예 시간 안에 이전 Refresh가 오면 받아 줌
+        String racedRefresh = refreshCookie(reissue(oldRefresh).andExpect(status().isOk()));
+        reissue(racedRefresh).andExpect(status().isOk());
+    }
+
+    @Test
+    void 유예_시간이_지나_이전_Refresh가_다시_오면_그_사용자의_세션과_Access_Token을_모두_무효화한다() throws Exception {
+        saveAccount(Role.QUALITY);
+        String stolen = refreshCookie(login("hong", "Passw0rd!"));
+        ResultActions otherDevice = login("hong", "Passw0rd!");
+        String otherRefresh = refreshCookie(otherDevice);
+        String otherAccess = JsonPath.read(otherDevice.andReturn().getResponse().getContentAsString(), "$.content.token");
+
+        ResultActions reissued = reissue(stolen).andExpect(status().isOk());
+        String legitRefresh = refreshCookie(reissued);
+        String legitAccess = JsonPath.read(reissued.andReturn().getResponse().getContentAsString(), "$.content.token");
+        redisTemplate.delete(sessionKey(stolen) + ":prev");
+
+        reissue(stolen).andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
-        reissue(newRefresh).andExpect(status().isOk());
+
+        reissue(legitRefresh).andExpect(status().isUnauthorized());
+        reissue(otherRefresh).andExpect(status().isUnauthorized());
+        me(legitAccess).andExpect(status().isUnauthorized()).andExpect(jsonPath("$.code").value("INVALID_TOKEN"));
+        me(otherAccess).andExpect(status().isUnauthorized());
+
+        // 다시 로그인하면 정상 사용
+        Thread.sleep(1100);
+        String fresh = JsonPath.read(login("hong", "Passw0rd!").andReturn().getResponse().getContentAsString(), "$.content.token");
+        me(fresh).andExpect(status().isOk());
     }
 
     @Test
@@ -341,7 +383,7 @@ class AuthIntegrationTest {
 
     private String expiredAccessToken() {
         JwtProperties expired = new JwtProperties(
-                jwtProperties.secret(), Duration.ofSeconds(-1), jwtProperties.refreshTokenTtl(), false);
+                jwtProperties.secret(), Duration.ofSeconds(-1), jwtProperties.refreshTokenTtl(), false, null);
         return new JwtProvider(expired).createAccessToken(1L, Role.CS);
     }
 

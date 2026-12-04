@@ -52,19 +52,26 @@ public class AuthService {
 
     /**
      * Refresh Token으로 Access·Refresh Token을 새로 발급한다. 세션은 그대로 두고 토큰만 교체한다.
+     * 유예 시간이 지난 이전 토큰이 다시 오면 탈취로 보고 그 사용자의 세션과 Access Token을 모두 무효화한다.
      */
     public SessionTokens reissue(String refreshToken) {
         TokenClaims claims = parseRefreshToken(refreshToken);
         // 권한이 바뀌었을 수 있으므로 DB의 현재 권한으로 토큰을 만든 뒤 기존 세션과 일치할 때만 교체함
         User user = getCurrentUser(claims.userId());
         var tokens = createSessionTokens(user, claims.sessionId());
-        if (!refreshTokenRepository.rotate(user.getId(), claims.sessionId(), refreshToken, tokens.refreshToken())) {
-            log.warn("Refresh token mismatch: userId={}", claims.userId());
-            throw new ApiException(AuthErrorCode.INVALID_TOKEN);
+        switch (refreshTokenRepository.rotate(user.getId(), claims.sessionId(), refreshToken, tokens.refreshToken())) {
+            case ROTATED -> {
+                log.info("Reissue: userId={}", user.getId());
+                return tokens;
+            }
+            case REUSED -> {
+                refreshTokenRepository.deleteAll(user.getId());
+                accessTokenRevocations.revokeAll(user.getId());
+                log.warn("Refresh token reuse detected, all sessions revoked: userId={}", user.getId());
+            }
+            case NO_SESSION -> log.warn("Refresh token without session: userId={}", user.getId());
         }
-
-        log.info("Reissue: userId={}", user.getId());
-        return tokens;
+        throw new ApiException(AuthErrorCode.INVALID_TOKEN);
     }
 
     private SessionTokens createSessionTokens(User user, String sessionId) {
